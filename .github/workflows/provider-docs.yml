@@ -1,0 +1,27 @@
+name: Provider docs check
+# Monthly: are the rules still true? Compares the provider catalog with the providers' own docs
+# (dead links, header names, hash). A failure opens an issue through scheduled-alarm.yml.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 9 1 * *'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/check-provider-docs.mjs --self-test
+      - run: node scripts/check-provider-docs.mjs

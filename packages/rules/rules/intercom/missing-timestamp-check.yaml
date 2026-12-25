@@ -30,7 +30,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.intercom.com/docs/references/rest-api/webhooks/
+provider_docs_url: https://developers.intercom.com/docs/references/webhooks/webhook-models
 references:
   - https://docs.stripe.com/webhooks#replay-attacks
   - https://www.standardwebhooks.com/

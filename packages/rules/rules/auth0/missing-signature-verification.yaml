@@ -4,17 +4,17 @@ provider: auth0
 severity: critical
 emits_state: not-verified
 message: |
-  Auth0 Log Streams webhook handler does not appear to verify the
-  `Auth0-Signature` header before processing the request. Auth0 does not
-  ship a first-party webhook-verification SDK — verification is documented
-  as inline HMAC-SHA256 over the raw request body, base64-encoded, compared
-  with `crypto.timingSafeEqual`. No such verification path was detected
-  reachable from this handler.
+  Auth0 Log Streams webhook handler does not appear to authenticate incoming
+  requests. Auth0 does not sign log-stream deliveries: it sends the
+  Authorization Token configured on the stream, verbatim, in the
+  `Authorization` header. This handler never reads that header, so anyone who
+  finds the URL can post fake log events to it.
 
-  Fix: compute `crypto.createHmac('sha256', signingSecret).update(rawBody).digest('base64')`
-  (Node) or `base64.b64encode(hmac.new(secret.encode(), raw_body, hashlib.sha256).digest())`
-  (Python) or `base64_encode(hash_hmac('sha256', $rawBody, $secret, true))` (PHP),
-  then constant-time-compare against `Auth0-Signature`.
+  Fix: set an Authorization Token on the log stream, then compare the
+  incoming `Authorization` header with it using `crypto.timingSafeEqual`
+  (Node), `hmac.compare_digest` (Python) or `hash_equals` (PHP), and return
+  401 on mismatch. The token does not protect against replays; dedupe on
+  `log_id` if that matters.
 matcher: null
 predicate: auth0-missing-signature-verification
 applies_to:
@@ -32,7 +32,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://auth0.com/docs/customize/log-streams/event-filtering
+provider_docs_url: https://auth0.com/docs/customize/log-streams/custom-log-streams
 references:
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide

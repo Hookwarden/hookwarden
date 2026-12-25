@@ -239,7 +239,7 @@ The `state` column is the three-state verdict. Output is also available as byte-
 
 ## Languages, frameworks & providers
 
-**4 languages · 15 frameworks · 27 providers · 270 rules · 100% cited.** Every rule carries ≥1 external citation (CWE / RFC / Svix / Stripe spec) alongside the provider's own docs — auditors and reviewers can follow any finding back to a stable external source. JS/TS parse with Babel; Python, PHP, and Go with tree-sitter (WASM).
+**4 languages · 15 frameworks · 27 providers · 265 rules · 100% cited.** Every rule carries ≥1 external citation (CWE / RFC / Svix / Stripe spec) alongside the provider's own docs — auditors and reviewers can follow any finding back to a stable external source. JS/TS parse with Babel; Python, PHP, and Go with tree-sitter (WASM).
 
 | Language | Frameworks |
 |---|---|
@@ -298,7 +298,7 @@ hookwarden is **specialized on purpose.** The general-purpose scanners below are
 | **snyk Code** | Broad vuln detection (paid SaaS) | No webhook rules; doesn't model HMAC reachability |
 | **GitGuardian / TruffleHog** | Secret-leak detection | Finds hardcoded secrets; doesn't audit whether verification is correct |
 | **Datadog Static Analysis** | Broad SAST; good cloud signal | No webhook specialization; low-signal for this bug class |
-| **hookwarden** | Webhook verification logic only | 270 rules (100% cited), 27 providers, three-state verdicts |
+| **hookwarden** | Webhook verification logic only | 265 rules (100% cited), 27 providers, three-state verdicts |
 
 hookwarden is **not** a general-purpose SAST or DAST scanner — it won't find XSS, SQL injection, or memory-safety bugs, and it isn't trying to. Keep semgrep, CodeQL, or your DAST for those. Already running one? hookwarden is additive — it finds the one class of bug they weren't built to catch.
 

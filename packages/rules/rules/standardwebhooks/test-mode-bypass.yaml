@@ -25,7 +25,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://www.standardwebhooks.com/
+provider_docs_url: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
 references:
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide
   - https://owasp.org/www-project-top-ten/

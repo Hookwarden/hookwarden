@@ -28,7 +28,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://developer.calendly.com/api-docs/c1ddc06ce0f2b-webhook-signatures
+provider_docs_url: https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures
 references:
   - https://github.com/clerk/javascript/security/advisories/GHSA-9mp4-77wg-rwx9
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/

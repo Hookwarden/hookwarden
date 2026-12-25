@@ -7,13 +7,13 @@ message: |
   Intercom webhook handler does not appear to verify the X-Hub-Signature
   header before processing the request. Intercom re-uses GitHub's
   X-Hub-Signature header name but has no canonical first-party webhook SDK —
-  verification is documented as inline HMAC-SHA256 over the raw request body,
-  hex-encoded with `sha256=` prefix, compared with `crypto.timingSafeEqual`.
+  verification is documented as inline HMAC-SHA1 over the raw request body,
+  hex-encoded with `sha1=` prefix, compared with `crypto.timingSafeEqual`.
   No such verification path was detected reachable from this handler.
 
-  Fix: compute `'sha256=' + crypto.createHmac('sha256', clientSecret).update(rawBody).digest('hex')`
-  (Node), `'sha256=' + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()`
-  (Python), or `'sha256=' . hash_hmac('sha256', $rawBody, $secret)` (PHP), then
+  Fix: compute `'sha1=' + crypto.createHmac('sha1', clientSecret).update(rawBody).digest('hex')`
+  (Node), `'sha1=' + hmac.new(secret.encode(), raw_body, hashlib.sha1).hexdigest()`
+  (Python), or `'sha1=' . hash_hmac('sha1', $rawBody, $secret)` (PHP), then
   constant-time-compare against `X-Hub-Signature`.
 matcher: null
 predicate: intercom-missing-signature-verification
@@ -32,7 +32,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.intercom.com/docs/references/rest-api/webhooks/
+provider_docs_url: https://developers.intercom.com/docs/references/webhooks/webhook-models
 references:
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide

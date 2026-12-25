@@ -591,14 +591,9 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
   // [unverified-against-docs] tag recorded in 08.3-07-SUMMARY.md — live
   // mailchimp docs page was not fetched in this session.
   mailchimp: {
-    // Pinned to the modern HMAC option's documented header form so the catalog
-    // contract (`signature_header.length > 0`) holds. The default URL-secret-in-path
-    // model does NOT use this header — the custom predicate short-circuits before
-    // any signature_header lookup. The value is here for the future HMAC-option
-    // rule path and for header-read evidence on handlers that opted into the modern
-    // option. [unverified-against-docs] — re-check the actual header name when docs
-    // are reachable.
-    signature_header: ["x-mailchimp-webhook-signature"],
+    // Signed webhooks (opt-in): `t=<unix>,v1=<hex>` over `${t}.${rawBody}`. The older
+    // URL-secret-in-path model sends no header; the custom predicate accepts either.
+    signature_header: ["x-mailchimp-signature"],
     sdk_packages: ["@mailchimp/mailchimp_marketing", "mailchimp_marketing", "DrewM\\MailChimp\\"],
     sdk_verify_calls: ["verifyMailchimpSignature", "verifyWebhookSignature"],
     secret_env_prefix: ["MAILCHIMP_WEBHOOK", "MAILCHIMP_API_KEY", "MAILCHIMP_SIGNING"],
@@ -670,15 +665,11 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
     ...SHARED_VAS_SINKS,
     provider_api_hosts: ["api.hubapi.com"],
   },
-  // Phase 8.3 Plan 06 — Auth0 Log Streams webhooks. Clean raw_body / sha256 /
-  // base64 fit (closest analog: Shopify, DocuSign). Dedicated `Auth0-Signature`
-  // header per pinned default (per Auth0 Log Streams docs — pinned default
-  // base64/Auth0-Signature; SUMMARY records doc-verification status). No
-  // canonical first-party webhook-verification SDK; Auth0 SDKs ship API
-  // clients but not webhook verifiers. sdk_verify_calls are narrow plausible
-  // function names users might write (Zendesk/Intercom/Linear/DocuSign pattern).
+  // Phase 8.3 Plan 06 — Auth0 Log Streams. NOT signed: Auth0 sends the stream's static
+  // Authorization Token in the `Authorization` header, so there is no HMAC, raw-body or timestamp
+  // rule here. hmac_algorithm / signature_encoding are required by the type and unused.
   auth0: {
-    signature_header: ["auth0-signature"],
+    signature_header: ["authorization"],
     sdk_packages: ["auth0", "@auth0/auth0-spa-js", "@auth0/nextjs-auth0"],
     sdk_verify_calls: ["verifyAuth0Signature", "verifyWebhookSignature"],
     secret_env_prefix: ["AUTH0_WEBHOOK", "AUTH0_LOG_STREAMS", "AUTH0_SIGNING"],
@@ -690,16 +681,11 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
       "/auth0/log-streams",
     ],
     hmac_algorithm: "sha256",
-    signing_input_format: "raw_body",
+    signing_input_format: "custom",
     timestamp_header: null,
-    signature_encoding: "base64",
+    signature_encoding: "hex",
     applicable_rules: [
       "missing-signature-verification",
-      "timing-unsafe-comparison",
-      "raw-body-misuse",
-      "missing-timestamp-check",
-      "wrong-hmac-algorithm",
-      "unreachable-verification",
       "verify-after-side-effect",
       "verification-error-swallowed",
       "test-mode-bypass",
@@ -774,7 +760,7 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
     ],
     hmac_algorithm: "sha256",
     signing_input_format: "raw_body",
-    timestamp_header: null,
+    timestamp_header: "linear-timestamp",
     signature_encoding: "hex",
     applicable_rules: [
       "missing-signature-verification",
@@ -793,10 +779,9 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
     provider_api_hosts: ["api.linear.app"],
   },
   // Phase 8.3 Plan 03 — Intercom webhooks. Same signing scheme as GitHub legacy
-  // (raw_body, sha256, hex, X-Hub-Signature). Intercom literally re-uses GitHub's
+  // (raw_body, sha1, hex, X-Hub-Signature). Intercom literally re-uses GitHub's
   // header name — the predicate factory pattern is provider-agnostic so no shared
-  // logic with GitHub is needed beyond shared catalog data. Modern Intercom is
-  // sha256; legacy sha1 form surfaces via wrong-hmac-algorithm. No canonical
+  // logic with GitHub is needed beyond shared catalog data. No canonical
   // first-party webhook SDK — `intercom-client` is the general API SDK;
   // sdk_verify_calls are narrow plausible function names (same pattern as Zendesk).
   // No PHP namespace prefix appended: Intercom PHP detections rely on
@@ -816,7 +801,7 @@ export const PROVIDER_CATALOG: ProviderCatalog = {
       "/intercom/webhook",
       "/intercom/webhooks",
     ],
-    hmac_algorithm: "sha256",
+    hmac_algorithm: "sha1",
     signing_input_format: "raw_body",
     timestamp_header: null,
     signature_encoding: "hex",

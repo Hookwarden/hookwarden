@@ -30,7 +30,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developer.pagerduty.com/docs/db0fa8c8984fc-overview
+provider_docs_url: https://developer.pagerduty.com/docs/verifying-webhook-signatures
 references:
   - https://docs.stripe.com/webhooks#replay-attacks
   - https://www.standardwebhooks.com/

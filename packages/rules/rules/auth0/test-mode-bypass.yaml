@@ -25,7 +25,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://auth0.com/docs/customize/log-streams/event-filters
+provider_docs_url: https://auth0.com/docs/customize/log-streams/custom-log-streams
 references:
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide
   - https://owasp.org/www-project-top-ten/

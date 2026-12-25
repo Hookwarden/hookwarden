@@ -29,7 +29,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://developer.zendesk.com/api-reference/webhooks/webhooks-api/verifying/
+provider_docs_url: https://developer.zendesk.com/documentation/event-connectors/webhooks/verifying/
 references:
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/

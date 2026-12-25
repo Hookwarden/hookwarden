@@ -31,7 +31,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://www.standardwebhooks.com/
+provider_docs_url: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
 references:
   - https://docs.stripe.com/webhooks#replay-attacks
   - https://www.standardwebhooks.com/

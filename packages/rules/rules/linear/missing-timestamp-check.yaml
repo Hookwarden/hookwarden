@@ -4,16 +4,14 @@ provider: linear
 severity: high
 emits_state: manual-review
 message: |
-  Linear webhook handler computes HMAC manually but no timestamp or
-  delivery-ID dedup check is reachable from the handler. Linear does not
-  send a dedicated timestamp header — applications must dedupe by the
-  delivery identifier in the payload to avoid indefinite replays of a
-  captured signed delivery.
+  Linear webhook handler computes HMAC manually but no timestamp check is
+  reachable from the handler. Without one, a captured signed delivery can be
+  replayed indefinitely.
 
-  Recommended: extract a delivery identifier from the request body (e.g.
-  the webhook `webhookId` + `createdAt` tuple), persist it (e.g. Redis
-  SETNX with a 10-minute TTL), and reject any request whose identifier
-  has already been processed.
+  Recommended: after the signature check passes, reject the delivery when
+  `webhookTimestamp` (UNIX milliseconds, inside the signed body) is more than
+  60 seconds away from the current time. Prefer the body field over the
+  `Linear-Timestamp` header: the signature covers the body only.
 matcher: null
 predicate: linear-missing-timestamp-check
 applies_to:
@@ -31,7 +29,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.linear.app/docs/graphql/webhooks
+provider_docs_url: https://linear.app/developers/webhooks
 references:
   - https://docs.stripe.com/webhooks#replay-attacks
   - https://www.standardwebhooks.com/

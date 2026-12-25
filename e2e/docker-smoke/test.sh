@@ -127,7 +127,11 @@ assert_jq() {
 note "stage 0: install hookwarden@${HW_VERSION} + version + help contracts"
 cd /test
 echo '{"name":"e2e-host","version":"0.0.0","private":true}' > package.json
-if npm install "hookwarden@${HW_VERSION}" --silent --no-fund --no-audit 2>&1 | tail -3; then
+# HW_LOCAL=1 (see run.sh) mounts unpublished tarballs; installing them all at once makes npm use
+# them for the @hookwarden/* dependencies too, instead of the published ones.
+TARGETS=("hookwarden@${HW_VERSION}")
+if [[ -d /tarballs ]]; then TARGETS=(/tarballs/*.tgz); HW_VERSION=latest; fi
+if npm install "${TARGETS[@]}" --silent --no-fund --no-audit 2>&1 | tail -3; then
   ok "0.1 npm install hookwarden@${HW_VERSION}"
 else fail "0.1 npm install hookwarden@${HW_VERSION}"; exit 1; fi
 

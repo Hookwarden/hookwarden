@@ -28,7 +28,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://developer.pagerduty.com/docs/db0fa8c8984fc-overview
+provider_docs_url: https://developer.pagerduty.com/docs/verifying-webhook-signatures
 references:
   - https://github.com/clerk/javascript/security/advisories/GHSA-9mp4-77wg-rwx9
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/

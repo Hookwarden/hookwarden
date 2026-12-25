@@ -28,7 +28,10 @@
 // ip-allowlist) layer additional checks (timing-unsafe + presence) on top.
 
 import type { ProjectModel, RulePredicate, WebhookHandler } from "@hookwarden/engine";
-import { CUSTOM_SIGNING_PREDICATES } from "../missing-signature-verification.js";
+import {
+  CUSTOM_PHP_SIGNING_PREDICATES,
+  CUSTOM_SIGNING_PREDICATES,
+} from "../missing-signature-verification.js";
 
 const BASIC_AUTH_READ_HINTS: ReadonlyArray<string> = [
   ".authorization",
@@ -55,24 +58,39 @@ const IP_READ_HINTS: ReadonlyArray<string> = [
   "x-forwarded-for",
 ];
 
-function reachesBasicAuthRead(symbols: ReadonlyArray<{ qualified_name: string }>): boolean {
-  for (const s of symbols) {
+function reaches(handler: WebhookHandler, hints: ReadonlyArray<string>): boolean {
+  return handler.reachable_symbols.some((s) => {
     const n = s.qualified_name.toLowerCase();
-    for (const h of BASIC_AUTH_READ_HINTS) {
-      if (n.endsWith(h.toLowerCase()) || n.includes(h.toLowerCase())) return true;
-    }
-  }
-  return false;
+    return hints.some((h) => n.includes(h.toLowerCase()));
+  });
 }
 
-function reachesIpAllowlistRead(symbols: ReadonlyArray<{ qualified_name: string }>): boolean {
-  for (const s of symbols) {
-    const n = s.qualified_name.toLowerCase();
-    for (const h of IP_READ_HINTS) {
-      if (n.endsWith(h.toLowerCase()) || n.includes(h.toLowerCase())) return true;
-    }
-  }
-  return false;
+// reachable_symbols holds CALLS only, so a plain `req.headers.authorization` or `req.ip` read never
+// shows up there. The engine records the header read as evidence (all dialects), and property reads
+// survive in redacted_snippet (only string literals are redacted).
+export function readsAuthorizationHeader(handler: WebhookHandler): boolean {
+  return (
+    handler.evidence.some(
+      (e) => e.kind === "signature_header_read" && e.detail.toLowerCase() === "authorization",
+    ) || reaches(handler, BASIC_AUTH_READ_HINTS)
+  );
+}
+
+export function readsClientIp(handler: WebhookHandler): boolean {
+  return (
+    /(?:\.|->)ips?\b|remote_?addr|client\.host|getClientIp/i.test(handler.redacted_snippet) ||
+    reaches(handler, IP_READ_HINTS)
+  );
+}
+
+// The handler calls, or is mounted behind, something named like an auth check that we could not
+// see into (`requireAuth`, `verifyRequest(req)`). Not proof either way, so callers report
+// manual-review instead of a confident critical.
+export function hasOpaqueAuthStep(handler: WebhookHandler): boolean {
+  return [
+    ...handler.reachable_symbols.map((s) => s.qualified_name),
+    ...handler.middleware_chain.map((m) => m.name),
+  ].some((n) => /auth(?!0|or\b)|verif/i.test(n));
 }
 
 export const postmarkSigningPredicate: RulePredicate = async (
@@ -85,14 +103,13 @@ export const postmarkSigningPredicate: RulePredicate = async (
     return null;
   }
   // At least one auth layer is reachable — defer to dedicated rules.
-  if (reachesBasicAuthRead(handler.reachable_symbols)) return null;
-  if (reachesIpAllowlistRead(handler.reachable_symbols)) return null;
+  if (readsAuthorizationHeader(handler)) return null;
+  if (readsClientIp(handler)) return null;
+  if (hasOpaqueAuthStep(handler)) return "manual-review";
   // Neither basic-auth nor ip-allowlist reachable — handler is completely open.
   return "not-verified";
 };
 
 CUSTOM_SIGNING_PREDICATES["postmark"] = postmarkSigningPredicate;
-
-// Re-export the reachability helpers so the dedicated missing-basic-auth +
-// missing-ip-allowlist predicates can share the same hint lists.
-export { reachesBasicAuthRead, reachesIpAllowlistRead };
+// Evidence and snippet exist for PHP too, so the same check replaces the generic hash_hmac one.
+CUSTOM_PHP_SIGNING_PREDICATES["postmark"] = postmarkSigningPredicate;

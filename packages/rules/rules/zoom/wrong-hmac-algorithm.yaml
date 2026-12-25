@@ -30,7 +30,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.zoom.us/docs/api/rest/webhook-reference/
+provider_docs_url: https://developers.zoom.us/docs/api/webhooks/
 references:
   - https://datatracker.ietf.org/doc/html/rfc2104
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
