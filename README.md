@@ -37,24 +37,27 @@ No traffic leaves your machine. No telemetry. No SaaS sign-up required.
 
 ### Found in the wild
 
-Every Sunday at 22:00 UTC, this repo's CI runs `hookwarden` against **44 popular open-source projects** — currently cal.com, documenso, formbricks, twenty, plane, unkey, typebot, papermark ([full target list](./.github/scripts/wild-targets.txt), combined ★190k+) — to prove the scanner works on real production code.
+Every Sunday at 22:00 UTC, this repo's CI runs `hookwarden` against **43 popular open-source projects** — currently cal.com, documenso, formbricks, twenty, plane, unkey, typebot, papermark ([full target list](./.github/scripts/wild-targets.txt), combined ★190k+) — to prove the scanner works on real production code.
 
-**Latest sweep — 2026-10-09** · 17/44 projects clean (zero critical/high)
+**Latest sweep — 2026-12-25** · 14/43 projects clean (zero critical/high)
 
 | Provider | 🚨 critical | ⚠️ high | 🟡 manual-review | Rules that fired |
 |---|---:|---:|---:|---|
-| n8n integrations | 81 | 11 | 0 | `n8n/missing-signature-verification` (×43)<br>`n8n/missing-timestamp-check` (×11)<br>`n8n/missing-timing-safe-equal` (×8)<br>`n8n/raw-body-misuse` (×30) |
-| Standard Webhooks integrations | 8 | 0 | 0 | `standardwebhooks/missing-signature-verification` (×4)<br>`standardwebhooks/raw-body-misuse` (×4) |
+| n8n integrations | 79 | 11 | 0 | `n8n/missing-signature-verification` (×39)<br>`n8n/missing-timestamp-check` (×11)<br>`n8n/missing-timing-safe-equal` (×8)<br>`n8n/raw-body-misuse` (×32) |
 | Slack integrations | 7 | 1 | 0 | `slack/missing-signature-verification` (×7)<br>`slack/verify-after-side-effect` (×1) |
 | Stripe integrations | 5 | 0 | 0 | `stripe/hardcoded-secret-prefix` (×1)<br>`stripe/missing-signature-verification` (×4) |
+| Standard Webhooks integrations | 4 | 0 | 0 | `standardwebhooks/missing-signature-verification` (×2)<br>`standardwebhooks/raw-body-misuse` (×2) |
+| Braintree integrations | 0 | 0 | 0 | — |
 | GitHub integrations | 0 | 0 | 0 | — |
+| NMI integrations | 0 | 0 | 0 | — |
+| PayPal integrations | 0 | 0 | 0 | — |
 | Shopify integrations | 0 | 0 | 0 | — |
 | Square integrations | 0 | 0 | 0 | — |
 | Twilio integrations | 0 | 0 | 0 | — |
 
 _These are bugs in the webhook **handlers** that receive provider events — flaws in the integrating projects' integration code, not in the providers' own SDKs or services._
 
-_Coverage note: the engine couldn't parse **463** files across the corpus (broken syntax or language features the parser doesn't model). Those are scan-coverage diagnostics — not handler bugs — and are excluded from the table above._
+_Coverage note: the engine couldn't parse **479** files across the corpus (broken syntax or language features the parser doesn't model). Those are scan-coverage diagnostics — not handler bugs — and are excluded from the table above._
 
 _Hookwarden checks **11 rule classes** across **27 providers** — most of the corpus handles webhooks correctly, hence the short list. The full rule catalog lives in the [docs](https://github.com/Hookwarden/hookwarden/tree/main/apps/docs/src/content/docs/rules)._
 
