@@ -39,10 +39,10 @@
   },
   "dependencies": {
     "@hookwarden/engine": "workspace:*",
-    "@babel/generator": "^8.0.6",
-    "@babel/traverse": "^8.0.7"
+    "@babel/generator": "^8.1.9",
+    "@babel/traverse": "^8.1.8"
   },
   "devDependencies": {
-    "@babel/types": "^8.0.6"
+    "@babel/types": "^8.1.8"
   }
 }

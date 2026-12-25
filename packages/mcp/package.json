@@ -55,14 +55,14 @@
     "@hookwarden/canonical-json": "workspace:*",
     "@hookwarden/engine": "workspace:*",
     "@hookwarden/rules": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.32.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "citty": "^0.2.2",
     "picocolors": "^1.1.1",
-    "web-tree-sitter": "0.27.1",
-    "zod": "^3.25 || ^4.0"
+    "web-tree-sitter": "0.27.3",
+    "zod": "^4.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/inspector": "^2.10.1",
+    "@modelcontextprotocol/inspector": "^2.20.0",
     "@types/tar": "^7.0.87",
     "tar": "7.5.22",
     "tree-sitter-go": "0.25.0",
