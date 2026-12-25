@@ -1,5 +1,13 @@
 # @hookwarden/mcp
 
+## 0.9.6
+
+### Patch Changes
+
+- Updated dependencies [88d8932]
+  - @hookwarden/rules@0.13.0
+  - @hookwarden/engine@0.13.0
+
 ## 0.9.5
 
 ### Patch Changes

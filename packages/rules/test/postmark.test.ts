@@ -55,9 +55,9 @@ const ev = (kind: WebhookEvidence["kind"], provider = "postmark"): WebhookEviden
   detail: "x",
 });
 
-// Reachable symbol shorthand for the two auth layers.
-const BASIC_READ = sym("req.headers.authorization");
-const IP_READ = sym("req.ip");
+// Source for the two auth layers. Property reads never appear in reachable_symbols (calls only).
+const BASIC_READ = "if (req.headers.authorization !== expected) return;";
+const IP_READ = "if (!allowed.has(req.ip)) return;";
 
 describe("postmarkSigningPredicate (D-92 custom-signing dispatch — completely-open detection)", () => {
   it("emits not-verified when NEITHER Basic Auth nor IP allowlist reachable (completely open)", async () => {
@@ -66,21 +66,21 @@ describe("postmarkSigningPredicate (D-92 custom-signing dispatch — completely-
   it("returns null when Basic Auth header read is reachable (defers to dedicated rule)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ],
+      redacted_snippet: BASIC_READ,
     };
     expect(await postmarkSigningPredicate(handler, {} as never)).toBeNull();
   });
   it("returns null when IP read is reachable (defers to dedicated rule)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [IP_READ],
+      redacted_snippet: IP_READ,
     };
     expect(await postmarkSigningPredicate(handler, {} as never)).toBeNull();
   });
   it("returns null when BOTH layers reachable (fully covered)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ, IP_READ],
+      redacted_snippet: BASIC_READ + IP_READ,
     };
     expect(await postmarkSigningPredicate(handler, {} as never)).toBeNull();
   });
@@ -108,14 +108,14 @@ describe("postmarkMissingBasicAuthPredicate (IP only → manual-review)", () => 
   it("emits manual-review when IP reachable but Basic Auth not", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [IP_READ],
+      redacted_snippet: IP_READ,
     };
     expect(await postmarkMissingBasicAuthPredicate(handler, {} as never)).toBe("manual-review");
   });
   it("returns null when BOTH layers reachable (fully covered — no partial-coverage finding)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ, IP_READ],
+      redacted_snippet: BASIC_READ + IP_READ,
     };
     expect(await postmarkMissingBasicAuthPredicate(handler, {} as never)).toBeNull();
   });
@@ -125,7 +125,7 @@ describe("postmarkMissingBasicAuthPredicate (IP only → manual-review)", () => 
   it("returns null when Basic Auth reachable (no IP partial-coverage from this rule)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ],
+      redacted_snippet: BASIC_READ,
     };
     expect(await postmarkMissingBasicAuthPredicate(handler, {} as never)).toBeNull();
   });
@@ -133,7 +133,7 @@ describe("postmarkMissingBasicAuthPredicate (IP only → manual-review)", () => 
     const handler: WebhookHandler = {
       ...baseHandler,
       provider: "stripe",
-      reachable_symbols: [IP_READ],
+      redacted_snippet: IP_READ,
     };
     expect(await postmarkMissingBasicAuthPredicate(handler, {} as never)).toBeNull();
   });
@@ -143,14 +143,14 @@ describe("postmarkMissingIpAllowlistPredicate (Basic Auth only → manual-review
   it("emits manual-review when Basic Auth reachable but IP not", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ],
+      redacted_snippet: BASIC_READ,
     };
     expect(await postmarkMissingIpAllowlistPredicate(handler, {} as never)).toBe("manual-review");
   });
   it("returns null when BOTH layers reachable (fully covered)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [BASIC_READ, IP_READ],
+      redacted_snippet: BASIC_READ + IP_READ,
     };
     expect(await postmarkMissingIpAllowlistPredicate(handler, {} as never)).toBeNull();
   });
@@ -160,7 +160,7 @@ describe("postmarkMissingIpAllowlistPredicate (Basic Auth only → manual-review
   it("returns null when only IP reachable (no Basic-Auth partial-coverage from this rule)", async () => {
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [IP_READ],
+      redacted_snippet: IP_READ,
     };
     expect(await postmarkMissingIpAllowlistPredicate(handler, {} as never)).toBeNull();
   });

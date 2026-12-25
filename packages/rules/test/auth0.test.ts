@@ -31,6 +31,35 @@ describe.each(Object.entries(providers))("%s token authentication", (name, p) =>
     "open.ts": express(route, "", "console.log(req.body.length);"),
     "property.ts": express(route, "", compare("req.headers.authorization")),
     "getter.ts": express(route, "", compare('req.get("Authorization")')),
+    // None of these authenticate the caller, although each one mentions authorization.
+    "bad-outgoing.ts": express(
+      route,
+      "",
+      "fetch(process.env.URL, { headers: { Authorization: process.env.KEY } });",
+    ),
+    "bad-comment.ts": express(route, "", "/* authorization: see req.headers.authorization */"),
+    "bad-log.ts": express(route, "", "console.log(req.headers.authorization, req.ip);"),
+    "bad-names.ts": express(route, "", "saveAuthEvent(req.body); listAuthors(req.body.ip);"),
+    "bad-outgoing.py": `import requests
+from flask import Flask, request
+app = Flask(__name__)
+@app.route("${route}", methods=["POST"])
+def hook():
+    # authorization is not needed
+    requests.post("https://x.test", headers={"Authorization": "k"}, json=request.json)
+    return "", 204
+`,
+    "bad-outgoing.php": `<?php
+use Illuminate\\Support\\Facades\\Route;
+use Illuminate\\Http\\Request;
+Route::post('${route}', function (Request $request) {
+    Http::withHeaders(['Authorization' => 'Bearer x'])->post('https://x.test', $request->all());
+    return response()->noContent();
+});
+`,
+    "same-file-helper.ts": `${express(route, "", "if (!check(req)) return res.status(401).end();")}
+function check(req) { return req.headers.authorization === process.env.${p.env}; }
+`,
     "middleware.ts": express(route, "requireAuth, ", "helper(req.body);"),
     "token.py": `import hmac, os
 from flask import Flask, request
@@ -81,6 +110,16 @@ Route::post('${route}', function (Request $request) {
   it.each(["property.ts", "getter.ts", "token.py", "token.php"])("accepts %s", (f) =>
     expect(states.has(f)).toBe(false),
   );
+  it.each([
+    "bad-outgoing.ts",
+    "bad-comment.ts",
+    "bad-log.ts",
+    "bad-names.ts",
+    "bad-outgoing.py",
+    "bad-outgoing.php",
+  ])("still reports %s", (f) => expect(states.get(f)).toBe("not-verified"));
+  it("asks for review when a helper in the same file does the check", () =>
+    expect(states.get("same-file-helper.ts")).toBe("manual-review"));
   it("asks for review when an auth middleware could not be inspected", () =>
     expect(states.get("middleware.ts")).toBe("manual-review"));
 });

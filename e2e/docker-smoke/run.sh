@@ -9,7 +9,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 IMAGE="hookwarden-e2e:$(git -C "$REPO" rev-parse --short HEAD)"
 
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+# The tag is the commit, so uncommitted test.sh edits need a rebuild (cached layers keep it fast).
+if [[ "${HW_LOCAL:-}" == "1" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build -t "$IMAGE" "$HERE"
 fi
 

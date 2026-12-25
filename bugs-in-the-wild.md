@@ -53,12 +53,12 @@ Selection criteria (codified at the top of
 - ≥5,000 GitHub stars (credible / production user base)
 - Recent activity (push within last 6 months)
 - Public Apache, MIT, or AGPL license
-- TypeScript, Python, or PHP source (the three languages hookwarden
-  scans)
-- Contains webhook handlers (Stripe, GitHub, Shopify, Twilio, Slack,
-  or Square — the six providers hookwarden ships rules for)
+- TypeScript, JavaScript, Python, PHP, or Go source (the languages
+  hookwarden scans)
+- Contains webhook handlers (for example Stripe, GitHub, Shopify,
+  Twilio, Slack, or Square; hookwarden ships rules for 27 providers)
 
-The list is small (currently 8 projects) and stable — drift in the
+The list is small (currently 46 projects) and stable — drift in the
 numbers reflects code changes, not corpus changes. Adding or removing
 a target requires a normal PR against `wild-targets.txt`; the next
 weekly run picks it up.

@@ -1,5 +1,5 @@
 name: 'hookwarden'
-description: 'Webhook signature-verification audit (JS/TS + Python). New findings → PR summary + Code Scanning.'
+description: 'Webhook signature-verification audit (JS/TS, Python, PHP, Go). New findings → PR summary + Code Scanning.'
 author: 'Hookwarden'
 branding:
   icon: 'shield'

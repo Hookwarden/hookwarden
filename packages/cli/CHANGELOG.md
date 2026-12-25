@@ -1,5 +1,31 @@
 # hookwarden
 
+## 0.13.0
+
+### Minor Changes
+
+- 213ff9a: Add a local web UI and an HTML report, so hookwarden is usable without the terminal.
+  
+  - `hookwarden ui [path]` opens the findings in your browser: filter by severity, provider or text, read the redacted code and references, preview each automatic fix as a diff, and apply the safe ones (same atomic staging as `hookwarden fix --write`, then a re-scan). The server binds `127.0.0.1` only, requires the per-launch token in the printed URL, rejects foreign `Host` headers, and only writes inside the folder you pass. `--port N`, `--no-open`.
+  - `hookwarden scan --format html > report.html` writes one self-contained, offline, read-only report to attach to a PR or email.
+- 88d8932: Rules checked against each provider's own docs. Several were wrong:
+  
+  - **Intercom** signs with HMAC-SHA1. The rules told you to switch to SHA-256, which would have broken a working check.
+  - **Auth0** log streams are not signed; Auth0 sends a static token in `Authorization`. The rules now look for that. Five Auth0 rules that assumed an HMAC are removed: `missing-timestamp-check`, `raw-body-misuse`, `timing-unsafe-comparison`, `unreachable-verification`, `wrong-hmac-algorithm`.
+  - **Postmark** handlers that check Basic Auth or the client IP are no longer reported as critical.
+  - **Mailchimp** signed webhooks use `X-Mailchimp-Signature`.
+  - **Linear** sends a timestamp; the replay rule now says how to use it.
+  - Dead documentation links replaced for Auth0, Calendly, Intercom, Shopify, Zendesk and Zoom.
+
+### Patch Changes
+
+- Updated dependencies [213ff9a]
+- Updated dependencies [88d8932]
+  - @hookwarden/ui@0.13.0
+  - @hookwarden/rules@0.13.0
+  - @hookwarden/engine@0.13.0
+  - @hookwarden/fix@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes

@@ -20,15 +20,14 @@
 // open → not-verified (custom slot), fully covered → null (both rules).
 
 import type { ProjectModel, RulePredicate, WebhookHandler } from "@hookwarden/engine";
-import { readsAuthorizationHeader, readsClientIp } from "./custom/postmark-signing.js";
+import { inboundAuth } from "./custom/inbound-auth.js";
 
 export const postmarkMissingBasicAuthPredicate: RulePredicate = async (
   handler: WebhookHandler,
-  _model: ProjectModel,
+  model: ProjectModel,
 ) => {
   if (handler.provider !== "postmark") return null;
-  const basic = readsAuthorizationHeader(handler);
-  const ip = readsClientIp(handler);
+  const { authorization: basic, clientIp: ip } = inboundAuth(handler, model);
   // Both layers covered — defer.
   if (basic && ip) return null;
   // Neither layer covered — defer to the custom-signing predicate's
@@ -41,11 +40,10 @@ export const postmarkMissingBasicAuthPredicate: RulePredicate = async (
 
 export const postmarkMissingIpAllowlistPredicate: RulePredicate = async (
   handler: WebhookHandler,
-  _model: ProjectModel,
+  model: ProjectModel,
 ) => {
   if (handler.provider !== "postmark") return null;
-  const basic = readsAuthorizationHeader(handler);
-  const ip = readsClientIp(handler);
+  const { authorization: basic, clientIp: ip } = inboundAuth(handler, model);
   if (basic && ip) return null;
   if (!basic && !ip) return null;
   if (basic && !ip) return "manual-review";

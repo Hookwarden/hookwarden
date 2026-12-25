@@ -60,7 +60,7 @@ No traffic leaves your machine. No telemetry. No SaaS sign-up required.
 
 A handler that accepts an unsigned payload, compares HMACs with `==`, or skips the signature check on a `?test=true` path will silently route attacker traffic into your business logic. The bug is one line of code in a 50K-line app, and the code looks plausible — not the shape general-purpose SAST tools are tuned to flag. They were built to catch SQL injection and prototype pollution; webhook verification falls between their default rule packs.
 
-Hookwarden does one thing. It walks your repo, parses every webhook handler across 15 frameworks (Express, Hono, Fastify, Next.js, Flask, FastAPI, Django, Laravel, Symfony, Slim, vanilla-PHP, and Go's net/http, chi, gin, echo), and labels each one **verified**, **not-verified**, or **manual-review** — with the exact file, line, and a fix drawn verbatim from provider documentation. The provider catalog (Stripe, GitHub, Shopify, Slack, Twilio, Square — and growing) encodes signature-format quirks no generic scanner has the surface area to know: Stripe uses HMAC-SHA256 with a 5-minute timestamp tolerance; Slack uses `v0:${ts}:${body}` not raw-body; Twilio is the SHA1 outlier the rest of the catalog has to accommodate.
+Hookwarden does one thing. It walks your repo, parses every webhook handler across 15 frameworks (Express, Hono, Fastify, Next.js, Flask, FastAPI, Django, Laravel, Symfony, Slim, vanilla-PHP, and Go's net/http, chi, gin, echo), and labels each one **verified**, **not-verified**, or **manual-review** — with the exact file, line, and a fix drawn verbatim from provider documentation. The catalog of 27 providers (Stripe, GitHub, Shopify, Slack, Twilio, Square, PayPal, Braintree, NMI, Sentry, Zendesk and more) encodes signature-format quirks no generic scanner has the surface area to know: Stripe uses HMAC-SHA256 with a 5-minute timestamp tolerance; Slack uses `v0:${ts}:${body}` not raw-body; Twilio is the SHA1 outlier the rest of the catalog has to accommodate.
 
 **The three-state verdict is not a hedge.** `manual-review` is what you get when hookwarden can't prove safety or unsafety from the source alone — a handler inside a middleware chain that the analyzer couldn't fully unroll, for example. It's how the false-positive rate stays honest. A tool that reports every gray area as a bug is not a security tool; it's noise.
 
@@ -169,7 +169,7 @@ npx hookwarden scan ./your-app --include 'packages/api/**'
 **Strict suppressions (compliance teams):**
 ```bash
 npx hookwarden scan ./your-app --strict-suppressions
-# Stale inline `// hookwarden-ignore-next-line` suppressions promote to ERRORS
+# Stale inline `// hookwarden-disable-next-line <rule-id>` suppressions promote to ERRORS
 # instead of warnings. Forces audit hygiene: a fix that removes the bug must also
 # remove its suppression — otherwise CI breaks.
 ```
@@ -241,16 +241,16 @@ npx hookwarden fix ./your-app --write
 
 **Three safety modes:**
 
-- `--mode safe` (default) — only applies rules marked `safety: safe` in the rule pack (46 rules: timing-unsafe comparisons and raw-body misuse across JS/TS, Python, PHP, and Go). Constant-time `crypto.timingSafeEqual` / `hmac.compare_digest` / `hash_equals` replacements; `req.body` → `req.rawBody`; `$_POST` / `Input::all` → `file_get_contents("php://input")`.
+- `--mode safe` (default) — only applies rules marked `safety: safe` in the rule pack (46 rules: timing-unsafe comparisons across JS/TS, Python, PHP, and Go, and raw-body misuse across JS/TS, PHP, and Go). Constant-time `crypto.timingSafeEqual` / `hmac.compare_digest` / `hash_equals` replacements; `req.body` → `req.rawBody`; `$_POST` / `Input::all` → `file_get_contents("php://input")`.
 - `--mode all` — applies `safe` plus `unsafe` rules. Refuses in CI/non-TTY unless `--accept-unsafe` is also passed.
-- `--mode manual-only-explain` — emits the per-finding fix prose for rules where mechanical rewrite isn't safe (missing-signature-verification, wrong-hmac-algorithm, etc. — 203 of 249 rules ship as manual-only in v0.7.2; 42 ship `safety: safe` with mechanical codegen).
+- `--mode manual-only-explain` — emits the per-finding fix prose for rules where mechanical rewrite isn't safe (missing-signature-verification, wrong-hmac-algorithm, etc. — 218 of 265 rules ship as manual-only; 46 ship `safety: safe` with mechanical codegen).
 
 **Safety contract:**
 
 - **Atomic staging** — every rewrite lands in `.hookwarden-fix-staging/<run-id>/` first; the original files are renamed into place only after a re-scan confirms zero new findings. On any failure, the staging dir persists for inspection.
 - **Forbidden-range mask** — the fixer NEVER edits inside template literals (JS/TS), triple-quoted strings (Python), heredocs/nowdocs/encapsed strings (PHP), or comments. Mask runs before every edit.
 - **Conflict resolver** — when two findings target overlapping byte ranges, the fixer aborts the commit and prints an `--only <rule-id>` recipe so you can apply them one at a time.
-- **Versioned JSON schema** — `--format json` emits a machine-readable diff against `https://hookwarden.dev/schemas/fix-output.v1.json` for IDE-plugin and CI tooling.
+- **Versioned JSON schema** — `--format json` emits a machine-readable diff with a `version` field for IDE-plugin and CI tooling.
 
 ```bash
 # Get the JSON diff for tooling
@@ -263,7 +263,7 @@ Use `hookwarden scan` for the read path, `hookwarden fix` for the write path —
 
 ## 📺 Real output
 
-Output below is captured verbatim from `hookwarden v0.7.2` — each line is what
+Output below is captured verbatim from `hookwarden v0.13.0` — each line is what
 you'll see in your terminal, not a stylised mockup.
 
 **Clean scan — exits 0:**
@@ -272,15 +272,15 @@ you'll see in your terminal, not a stylised mockup.
 $ hookwarden scan ./your-app
 No findings.
 ────────────
-Found 0 critical · 0 high · 0 medium · 0 low · 0 info · 0 manual-review — 0 webhook handlers across 0 files
-Scanned in 0.0 s · 1 / 1 candidates parsed (100.0% coverage) · engine v0.7.2 · rules v0.7.2
+0 webhook handlers across 0 files
+Scanned in 22 ms · 1 / 1 candidates parsed (100.0% coverage)
 ```
 
 **Scan with the canonical Express middleware-ordering bug — exits 1:**
 
 ```
 $ hookwarden scan ./your-app
-× critical  server.js:10:1  stripe/express-middleware-ordering  not-verified
+× critical  server.js:5:1  stripe/express-middleware-ordering  not-verified
   Express webhook handler for Stripe has `express.json()` (or `body-parser.json()`) registered before the
   webhook route. JSON middleware consumes the request body; by the time the Stripe handler runs, the raw bytes
   used for HMAC are gone and `stripe.webhooks.constructEvent` cannot reproduce the signature.
@@ -290,30 +290,34 @@ $ hookwarden scan ./your-app
   refs › https://expressjs.com/en/guide/using-middleware.html
          https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
 
-× critical  server.js:10:1  stripe/missing-signature-verification  not-verified
+× critical  server.js:5:1  stripe/missing-signature-verification  not-verified
   Stripe webhook handler does not appear to verify the signature header before processing the event. Neither
   `stripe.webhooks.constructEvent` (Node SDK) nor `stripe.Webhook.construct_event` (Python SDK) is reachable
   from this handler within 3 hops, and no manual HMAC path was detected either. Stripe docs: "You should
   always verify events by checking the signature".
   fix › pass the raw request body, the `Stripe-Signature` header, and your `STRIPE_WEBHOOK_SECRET` to
-        `stripe.webhooks.constructEvent` (Node) or `stripe.Webhook.construct_event` (Python) at the very top
-        of the handler.
+        `stripe.webhooks.constructEvent` (Node) or `stripe.Webhook.construct_event` (Python) at the very top of
+        the handler.
   docs › https://stripe.com/docs/webhooks
   refs › https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
          https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide
 
-× critical  server.js:10:1  stripe/raw-body-misuse  not-verified
+× critical  server.js:5:1  stripe/raw-body-misuse  not-verified
   Stripe webhook handler reads the signature header (or calls the SDK verify) but does not appear to receive
   the request body as raw bytes. Stripe's HMAC is computed over the raw payload — once `express.json()` (or
   any other JSON middleware) parses the body, the bytes used for the HMAC differ from what was sent and
   verification fails on every webhook.
+  fix › apply `express.raw({ type: 'application/json' })` to the webhook route only, and call
+        `stripe.webhooks.constructEvent(req.body, ...)` with the Buffer. Do NOT register `express.json()`
+        globally before the webhook route.
   docs › https://stripe.com/docs/webhooks/signatures
   refs › https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
          https://docs.stripe.com/webhooks#verify-events
 
 ────────────
-Found 3 critical · 0 high · 0 medium · 0 low · 0 info · 0 manual-review — 1 webhook handler across 1 file
-Scanned in 0.0 s · 1 / 1 candidates parsed (100.0% coverage) · engine v0.7.2 · rules v0.7.2
+Found 3 critical — 1 webhook handler across 1 file
+Scanned in 32 ms · 1 / 1 candidates parsed (100.0% coverage)
+critical = concrete vulnerability (missing sig verification, raw body misuse, hardcoded secret). Fails the build at default threshold.
 ```
 
 Notice: one Express middleware bug produces **three** findings — middleware-ordering, missing-signature-verification, and raw-body-misuse — because that single mistake violates three distinct invariants. Fixing one (re-ordering the middleware) clears all three at once. The rule-pack isn't double-counting; it's giving you three lenses on the same root cause so any one of them can be the entry point in code review.
@@ -322,7 +326,7 @@ Notice: one Express middleware bug produces **three** findings — middleware-or
 
 ```
 $ hookwarden scan ./your-php-app
-× critical  index.php:10:9  stripe/timing-unsafe-comparison  not-verified
+× critical  index.php:2:12  stripe/timing-unsafe-comparison  not-verified
   Stripe webhook handler computes an HMAC manually but does not call `crypto.timingSafeEqual` (Node) or
   `hmac.compare_digest` (Python) for signature comparison. Plain `==` / `===` against an HMAC buffer leaks
   timing information and is exploitable on a fast network.
@@ -331,10 +335,12 @@ $ hookwarden scan ./your-php-app
   docs › https://stripe.com/docs/webhooks/signatures
   refs › https://codahale.com/a-lesson-in-timing-attacks/
          https://cwe.mitre.org/data/definitions/208.html
+         https://pkg.go.dev/crypto/hmac#Equal
 
 ────────────
-Found 1 critical · 0 high · 0 medium · 0 low · 0 info · 0 manual-review — 1 webhook handler across 1 file
-Scanned in 0.0 s · 1 / 1 candidates parsed (100.0% coverage) · engine v0.7.2 · rules v0.7.2
+Found 1 critical — 1 webhook handler across 1 file
+Scanned in 38 ms · 1 / 1 candidates parsed (100.0% coverage)
+critical = concrete vulnerability (missing sig verification, raw body misuse, hardcoded secret). Fails the build at default threshold.
 ```
 
 PHP's `strcmp()` (and `===` / `==`) are not constant-time; the equivalent safe call is `hash_equals($expected, $sig)`. The fix prose currently quotes the Node/Python equivalents — PHP-specific copy lands in a follow-up.
@@ -344,10 +350,10 @@ PHP's `strcmp()` (and `===` / `==`) are not constant-time; the equivalent safe c
 | Glyph | Severity | SARIF level | Exit-code contribution |
 |---|---|---|---|
 | `×` | `critical` | `error` | counted toward `--fail-on` threshold |
-| `×` | `high` | `error` | counted toward `--fail-on` threshold |
-| `!` | `medium` | `warning` | counted toward `--fail-on` threshold |
+| `!` | `high` | `error` | counted toward `--fail-on` threshold |
+| `▲` | `medium` | `warning` | counted toward `--fail-on` threshold |
 | `·` | `low` | `note` | counted toward `--fail-on` threshold |
-| `·` | `info` | `note` | informational (e.g. `library-verified`) — does not fail CI |
+| `i` | `info` | `note` | informational (e.g. `library-verified`) — does not fail CI |
 
 The `state` column (right of the rule id) is the architectural three-state verdict: `not-verified`, `verified`, or `manual-review`. The footer surfaces total counts plus parse-coverage so you can spot a `--min-parse-coverage` regression at a glance.
 
@@ -356,11 +362,11 @@ The `state` column (right of the rule id) is the architectural three-state verdi
 ```json
 {
   "schema_version": "1.0",
-  "engine": { "version": "0.4.0", "commit_sha": null },
-  "rule_pack": { "version": "0.4.0", "content_hash": "51c219..." },
+  "engine": { "version": "0.13.0", "commit_sha": null },
+  "rule_pack": { "version": "0.13.0", "content_hash": "ec1f33..." },
   "scan": {
     "counts": {
-      "active":     { "critical": 1, "high": 1, "medium": 0, "low": 0, "info": 0 },
+      "active":     { "critical": 3, "high": 0, "medium": 0, "low": 0, "info": 0 },
       "suppressed": { "critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0 }
     },
     "findings": [
@@ -370,9 +376,9 @@ The `state` column (right of the rule id) is the architectural three-state verdi
         "state": "not-verified",
         "provider": "stripe",
         "file_path": "server.js",
-        "location": { "line": 10, "col": 1 },
-        "finding_id": "stripe/express-middleware-ordering@d603a04...",
-        "primary_location_line_hash": "d603a04...",
+        "location": { "line": 5, "col": 1 },
+        "finding_id": "stripe/express-middleware-ordering@66ab915...",
+        "primary_location_line_hash": "66ab915...",
         "message": "Express webhook handler for Stripe has...",
         "redacted_snippet": "app.use(express.json())\napp.post('/webhook', ...",
         "suppressed": null
@@ -418,16 +424,43 @@ PHP 8.0+ syntax floor. Python 3.10+ recommended. TypeScript: strict + non-strict
   <a href="https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/square"><img src="https://img.shields.io/badge/Square-6366F1?style=for-the-badge&logo=square&logoColor=white" alt="Square" /></a>
 </p>
 
-| Provider | Rules | Detection types | Custom predicate |
-|---|---|---|---|
-| [**Stripe**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/stripe) | 9 | missing-sig-verif, timing-unsafe, raw-body, missing-timestamp, wrong-hmac, unreachable-verif, hardcoded-secret (`whsec_`), library-verified | — |
-| [**GitHub**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/github) | 9 | missing-sig-verif, timing-unsafe, raw-body, missing-timestamp, wrong-hmac, unreachable-verif, hardcoded-secret (`ghs_`, `github_pat_`), library-verified | — |
-| [**Shopify**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/shopify) | 7 | missing-sig-verif, timing-unsafe, raw-body, missing-timestamp (info), wrong-hmac, unreachable-verif, library-verified | — |
-| [**Slack**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/slack) | 7 | missing-sig-verif, timing-unsafe, raw-body, missing-timestamp (high), wrong-hmac, unreachable-verif, library-verified | Parameterized `timestamp_dot_body` recipe |
-| [**Twilio**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/twilio) | 7 | missing-sig-verif, timing-unsafe, raw-body, missing-timestamp (info), wrong-hmac, unreachable-verif, library-verified | `predicates/custom/twilio-signing.ts` — URL+sorted-params canonical-string + HMAC-SHA1 |
-| [**Square**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/square) | 6 | missing-sig-verif, timing-unsafe, raw-body, wrong-hmac, unreachable-verif, library-verified | Parameterized `custom_field_tuple` recipe |
+| Provider | Rules |
+|---|---|
+| [**Stripe**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/stripe) | 15 |
+| [**GitHub**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/github) | 13 |
+| [**Shopify**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/shopify) | 12 |
+| [**Slack**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/slack) | 12 |
+| [**Twilio**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/twilio) | 11 |
+| [**Square**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/square) | 10 |
+| [**Standard Webhooks**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/standardwebhooks) | 13 |
+| [**PagerDuty**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/pagerduty) | 11 |
+| [**Intercom**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/intercom) | 11 |
+| [**Zoom**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/zoom) | 11 |
+| [**Bitbucket**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/bitbucket) | 11 |
+| [**Calendly**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/calendly) | 11 |
+| [**Sentry**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/sentry) | 11 |
+| [**Postmark**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/postmark) | 10 |
+| [**DocuSign**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/docusign) | 10 |
+| [**Linear**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/linear) | 10 |
+| [**Notion**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/notion) | 10 |
+| [**HubSpot**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/hubspot) | 10 |
+| [**Zendesk**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/zendesk) | 10 |
+| [**Mailchimp**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/mailchimp) | 9 |
+| [**NMI**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/nmi) | 9 |
+| [**n8n**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/n8n) | 8 |
+| [**Anthropic Agent SDK**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/anthropic-agent-sdk) | 8 |
+| [**Braintree**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/braintree) | 6 |
+| [**PayPal**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/paypal) | 6 |
+| [**Auth0**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/auth0) | 5 |
+| [**Discord**](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules/rules/discord) | 2 |
 
 Full per-rule applicability matrix: [`docs/rule-coverage.md`](https://github.com/Hookwarden/hookwarden/blob/main/docs/rule-coverage.md).
+
+### How the rules stay correct
+
+Every rule links to the provider's own documentation. Once a month [a job](https://github.com/Hookwarden/hookwarden/blob/main/scripts/check-provider-docs.mjs) reads those pages and checks that the links still work and that the signature header and hash the rules expect are the ones the provider documents. If they stop matching, it opens an issue.
+
+The first full check, in v0.13, found real mistakes: Intercom signs with SHA-1, not SHA-256, and Auth0 log streams send a static token, not a signature. Both are fixed. If a rule is wrong for your code, please [open an issue](https://github.com/Hookwarden/hookwarden/issues/new).
 
 ---
 
@@ -486,7 +519,7 @@ After `init`, restart your agent and ask it to scan a handler — e.g. *"scan th
 
 ## 🏗 Architecture
 
-hookwarden is a pnpm monorepo with three load-bearing packages and a strict dependency boundary enforced in CI.
+hookwarden is a pnpm monorepo with a strict dependency boundary enforced in CI.
 
 ```
 Your repo source
@@ -528,6 +561,10 @@ The verdict-state machine is the architectural contract — every finding lives 
 | [`@hookwarden/engine`](https://github.com/Hookwarden/hookwarden/tree/main/packages/engine) | Webhook handler discovery, reachability analysis, evidence collection. Pure-functional, browser-safe — no I/O, no filesystem, no network. | Apache 2.0 |
 | [`@hookwarden/rules`](https://github.com/Hookwarden/hookwarden/tree/main/packages/rules) | Provider catalog, YAML rule packs, parameterized predicate factories. | Apache 2.0 |
 | [`hookwarden`](https://github.com/Hookwarden/hookwarden/tree/main/packages/cli) | CLI binary. Reads config, drives the engine, renders text/JSON/SARIF. | Apache 2.0 |
+| [`@hookwarden/fix`](https://github.com/Hookwarden/hookwarden/tree/main/packages/fix) | Auto-fix rewrites and atomic staging behind `hookwarden fix`. | Apache 2.0 |
+| [`@hookwarden/ui`](https://github.com/Hookwarden/hookwarden/tree/main/packages/ui) | Local web UI and single-file HTML report. | Apache 2.0 |
+| [`@hookwarden/mcp`](https://github.com/Hookwarden/hookwarden/tree/main/packages/mcp) | MCP server for AI coding agents. | Apache 2.0 |
+| [`@hookwarden/canonical-json`](https://github.com/Hookwarden/hookwarden/tree/main/packages/canonical-json) | RFC 8785 JSON canonicalization used to verify evidence packs. | Apache 2.0 |
 
 The engine's I/O boundary is the architectural load-bearing constraint. The same engine runs in the CLI, in CI, and — eventually — in a browser playground without modification. `dependency-cruiser` enforces the boundary in every PR.
 
@@ -648,7 +685,7 @@ pre-commit hook · Homebrew tap · Scoop/WinGet manifests · standalone binaries
 
 **Recently shipped (v0.4) — PHP language support + `--provider` filter.** Laravel, Symfony, Slim, and vanilla-PHP single-file handlers via `tree-sitter-php` WASM. PHP variants of every applicable rule across the six v1 providers (`hash_equals` as the safe-compare predicate, `php://input` / `->getContent()` / `$_POST` as recognised raw-body shapes, `\Stripe\Webhook::constructEvent` and equivalent FQNs in the SDK-reach catalog). New `--provider stripe,github` flag for phased rollout — security teams adopt one provider at a time without flooding PRs.
 
-**v0.4.1 — monorepo scoping.** `--exclude GLOB` / `--include GLOB` CLI flags so monorepos can skip `apps/legacy/**`, vendor trees, etc. from the command line (today only the YAML config supports this).
+**v0.4.1 — monorepo scoping.** `--exclude GLOB` / `--include GLOB` CLI flags so monorepos can skip `apps/legacy/**`, vendor trees, etc. from the command line.
 
 **v0.4.2 — `hookwarden explain <rule-id>`.** Terminal-side rule documentation: rationale, catalog entry, positive/negative fixture excerpts. Lowers the support burden on the rule-pack maintainer; deepens developer trust without leaving the terminal.
 
@@ -663,6 +700,16 @@ pre-commit hook · Homebrew tap · Scoop/WinGet manifests · standalone binaries
 **✅ v0.7.2 — References visible in output.** Text renderer gains a `refs ›` block (one line per citation, hyperlinked when URLs); JSON envelope gains `scan.findings[].references: string[]`. v0.7.1 had cited every rule but the renderer never read the field — citations were live in the YAML but invisible to scan consumers. v0.7.2 closes that loop.
 
 **✅ v0.8 — `@hookwarden/mcp` developer preview.** Model Context Protocol server exposing `scan_handler` to Claude Code, Cursor, Continue, and the Anthropic Agent SDK. Paste any webhook handler into your AI coding agent → 3-state verdict back, fully local. → [`@hookwarden/mcp` on npm](https://www.npmjs.com/package/@hookwarden/mcp).
+
+**✅ v0.9 — Go support.** net/http, chi, gin and echo handlers, with a `bytes.Equal` → `hmac.Equal` rule and fixer.
+
+**✅ v0.10 — Leaked secrets.** `scan --history` searches git history; `scan --verify-secrets` (paid team tier, not open yet) checks whether a leaked API key is still live.
+
+**✅ v0.11 — Next.js Pages Router.** Webhook handlers under `pages/api/**` are detected.
+
+**✅ v0.12 — PayPal, Braintree and NMI.** Three new provider rule packs (27 providers).
+
+**✅ v0.13 — Local UI and rule check.** `hookwarden ui` and an HTML report; rules checked against each provider's docs.
 
 ---
 

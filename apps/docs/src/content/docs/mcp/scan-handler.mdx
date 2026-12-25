@@ -1,9 +1,9 @@
 ---
-title: scan_handler tool
-description: The one tool — input shapes, structuredContent output, verdict vocabulary, error payloads.
+title: MCP tools
+description: scan_handler and verify_audit_chain — input shapes, structuredContent output, verdict vocabulary, error payloads.
 ---
 
-`scan_handler` is the only tool `@hookwarden/mcp` registers in v0.8.0. It takes webhook handler code (single blob or multi-file map) and returns hookwarden's deterministic findings in MCP `Tool.result` shape.
+`@hookwarden/mcp` registers two tools: `scan_handler` and [`verify_audit_chain`](#verify_audit_chain). `scan_handler` takes webhook handler code (single blob or multi-file map) and returns hookwarden's deterministic findings in MCP `Tool.result` shape.
 
 ## Inputs
 
@@ -11,7 +11,7 @@ description: The one tool — input shapes, structuredContent output, verdict vo
 |---|---|---|---|
 | `code` | string | one-of | Single-blob mode. Defaults to TypeScript; override with `language`. Mutually exclusive with `files`. |
 | `files` | `Record<string, string>` | one-of | Multi-file mode. Keys are virtual file paths (e.g. `"app.ts"`, `"routes/webhook.ts"`); language inferred from extension. |
-| `language` | string | optional | `"js"`, `"ts"`, or `"python"`. `"php"` is rejected with `language_not_in_preview` until v0.8.1. |
+| `language` | string | optional | `"js"`, `"ts"`, `"python"`, `"php"`, or `"go"`. |
 | `provider` | string | optional | Provider id (case-insensitive). `"stripe"` matches `"Stripe"` and `"STRIPE"`. Filters the rule set to that provider only. |
 
 Provide either `code` OR `files` (not both, not neither).
@@ -90,24 +90,13 @@ Neither `code` nor `files` provided.
 
 Both `code` and `files` provided — pick one.
 
-### `language_not_in_preview`
-
-```json
-{
-  "error": "language_not_in_preview",
-  "suggestion": "PHP support ships in v0.8.1; for now invoke the CLI: npx hookwarden scan"
-}
-```
-
-`language: "php"` is rejected in v0.8.0. PHP scanning ships in v0.8.1.
-
 ### `unsupported_language`
 
 ```json
 { "error": "unsupported_language", "got": "ruby" }
 ```
 
-`language` outside the known set (`js`, `ts`, `python`, `php`).
+`language` outside the known set (`js`, `ts`, `python`, `php`, `go`).
 
 ### `unknown_provider`
 
@@ -115,7 +104,7 @@ Both `code` and `files` provided — pick one.
 {
   "error": "unknown_provider",
   "got": "bogus",
-  "known": ["adyen", "azure-devops", "discord", "github", "..."]
+  "known": ["anthropic-agent-sdk", "auth0", "bitbucket", "braintree", "..."]
 }
 ```
 
@@ -136,6 +125,18 @@ Both `code` and `files` provided — pick one.
 
 See [drift-detection](/mcp/drift-detection/) for the full MCP-04 contract.
 
-## PHP status
+## verify_audit_chain
 
-PHP scanning is deferred to v0.8.1. `language: "php"` returns `language_not_in_preview`. Until then, run `npx hookwarden scan` directly against PHP codebases — the CLI's PHP support ships in v0.7.x.
+Checks a hookwarden evidence pack offline: the per-row hash chain, the manifest hash, and the signatures. It makes no network calls and needs no credentials.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `evidence_pack_json` | string | yes | The evidence pack as a JSON string. |
+
+`structuredContent`:
+
+```json
+{ "valid": true, "broken_at_row": null, "signatures_verified": 3 }
+```
+
+Packs without an embedded public key (v1.0) cannot have their signatures checked offline: `signatures_verified` is `0` and the text output says so. Errors (`isError: true`): `invalid_pack_json`, `no_signature_block`, `signature_block_missing_required_fields`, `internal_error`.
