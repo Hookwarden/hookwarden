@@ -41,7 +41,7 @@
   "devDependencies": {
     "@babel/types": "^8.0.6",
     "@types/picomatch": "^4.0.3",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.1",
     "tree-sitter-go": "0.25.0",
     "tree-sitter-php": "0.24.2",
     "tree-sitter-python": "^0.25.0"
