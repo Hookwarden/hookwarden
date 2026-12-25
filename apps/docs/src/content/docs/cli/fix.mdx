@@ -3,7 +3,7 @@ title: hookwarden fix
 description: Apply mechanical fixes for safety:safe webhook-verification findings — dry-run by default.
 ---
 
-`hookwarden fix [<path>]` mechanically rewrites the `safety: safe` subset of findings across JS/TS, Python, and PHP. Dry-run is the default; `--write` opt-in mutates files via an atomic-staging path.
+`hookwarden fix [<path>]` mechanically rewrites the `safety: safe` subset of findings across JS/TS, Python, PHP, and Go. Dry-run is the default; `--write` opt-in mutates files via an atomic-staging path.
 
 ## Quick start
 
@@ -59,7 +59,7 @@ Apply fixes one at a time:
 
 ## JSON output (v1.0 schema)
 
-`hookwarden fix --format json` emits a stable, versioned diff against the schema at `https://hookwarden.dev/schemas/fix-output.v1.json`:
+`hookwarden fix --format json` emits a stable, versioned JSON diff:
 
 ```json
 {

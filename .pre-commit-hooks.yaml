@@ -17,12 +17,12 @@
 # in their own .pre-commit-config.yaml.
 - id: hookwarden
   name: hookwarden (webhook signature audit)
-  description: Detects webhook signature-verification bugs in JS/TS and Python.
+  description: Detects webhook signature-verification bugs in JS/TS, Python, PHP, and Go.
   entry: hookwarden scan
   language: python
   additional_dependencies: ['hookwarden']
   pass_filenames: false
   args: ['--diff-base', 'HEAD', '--diff-only']
-  types_or: [javascript, jsx, ts, tsx, python]
+  types_or: [javascript, jsx, ts, tsx, python, php, go]
   stages: [pre-commit, manual]
   minimum_pre_commit_version: '3.0.0'

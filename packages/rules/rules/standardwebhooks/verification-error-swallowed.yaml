@@ -28,7 +28,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://www.standardwebhooks.com/
+provider_docs_url: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
 references:
   - https://github.com/clerk/javascript/security/advisories/GHSA-9mp4-77wg-rwx9
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/

@@ -191,45 +191,43 @@ describe("intercomWrongHmacAlgorithmPredicate", () => {
     };
     expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBe("not-verified");
   });
-  it("emits not-verified when wrong algorithm (.sha1) reachable — legacy Intercom boundary algo", async () => {
-    // Legacy Intercom shipped sha1; modern Intercom infrastructure signs with sha256.
-    // A 2026 codebase still computing sha1 will never match current deliveries —
-    // this is the high-severity case the YAML calls out.
-    const handler: WebhookHandler = {
-      ...baseHandler,
-      reachable_symbols: [sym("crypto.createHmac", "node:crypto"), sym("hash.sha1")],
-    };
-    expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBe("not-verified");
-  });
-  it("returns null when expected algorithm (.sha256) reachable", async () => {
+  it("emits not-verified when wrong algorithm (.sha256) reachable — copied from a GitHub handler", async () => {
+    // Intercom signs with SHA-1; SHA-256 is what GitHub and Bitbucket use for the same header.
     const handler: WebhookHandler = {
       ...baseHandler,
       reachable_symbols: [sym("crypto.createHmac", "node:crypto"), sym("hash.sha256")],
+    };
+    expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBe("not-verified");
+  });
+  it("returns null when expected algorithm (.sha1) reachable", async () => {
+    const handler: WebhookHandler = {
+      ...baseHandler,
+      reachable_symbols: [sym("crypto.createHmac", "node:crypto"), sym("hash.sha1")],
     };
     expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBeNull();
   });
   it("returns null when no manual HMAC reachable", async () => {
     expect(await intercomWrongHmacAlgorithmPredicate(baseHandler, {} as never)).toBeNull();
   });
-  it("WR-01: emits manual-review when BOTH sha256 and sha1 reachable (ambiguous attribution)", async () => {
+  it("WR-01: emits manual-review when BOTH sha1 and sha256 reachable (ambiguous attribution)", async () => {
     // WR-01 from wrong-hmac-algorithm.ts: when both expected AND wrong algorithm symbols
     // are reachable, the predicate cannot statically tell which feeds the HMAC — could be
-    // legacy fallback path, could be an unrelated ETag. Surface for manual review.
+    // a fallback path, could be an unrelated ETag. Surface for manual review.
     const handler: WebhookHandler = {
       ...baseHandler,
       reachable_symbols: [
         sym("crypto.createHmac", "node:crypto"),
-        sym("hash.sha256"),
         sym("hash.sha1"),
+        sym("hash.sha256"),
       ],
     };
     expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBe("manual-review");
   });
-  it("emits not-verified on Python hmac.new + hashlib.sha1 (legacy Intercom language coverage)", async () => {
-    // Cross-language coverage: same legacy-sha1 failure mode on the Python side.
+  it("emits not-verified on Python hmac.new + hashlib.sha256 (Python coverage)", async () => {
+    // Cross-language coverage: same wrong-hash failure mode on the Python side.
     const handler: WebhookHandler = {
       ...baseHandler,
-      reachable_symbols: [sym("hmac.new", "hmac"), sym("hashlib.sha1", "hashlib")],
+      reachable_symbols: [sym("hmac.new", "hmac"), sym("hashlib.sha256", "hashlib")],
     };
     expect(await intercomWrongHmacAlgorithmPredicate(handler, {} as never)).toBe("not-verified");
   });

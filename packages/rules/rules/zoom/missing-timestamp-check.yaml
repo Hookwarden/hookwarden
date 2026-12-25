@@ -31,7 +31,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.zoom.us/docs/api/rest/webhook-reference/
+provider_docs_url: https://developers.zoom.us/docs/api/webhooks/
 references:
   - https://docs.stripe.com/webhooks#replay-attacks
   - https://www.standardwebhooks.com/

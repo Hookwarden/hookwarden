@@ -18,81 +18,31 @@
 // dedicated missing-basic-auth and missing-ip-allowlist rules to surface the
 // partial-coverage manual-review.
 //
-// Detection signals (reachability anchors):
-//   - Basic Auth: any reach of `req.headers.authorization` or analogous
-//     property access, OR sdk_verify_call evidence with provider=postmark
-//   - IP allowlist: any reach of `req.ip` / `request.client.host` / etc.
-//
-// The detection is intentionally conservative — reachability is enough; we
-// don't try to value-track the comparison. The dedicated rules (basic-auth /
-// ip-allowlist) layer additional checks (timing-unsafe + presence) on top.
+// Detection lives in inbound-auth.ts. Presence of the read is enough; the comparison itself is not
+// value-tracked. The dedicated rules (basic-auth / ip-allowlist) layer on top.
 
 import type { ProjectModel, RulePredicate, WebhookHandler } from "@hookwarden/engine";
-import { CUSTOM_SIGNING_PREDICATES } from "../missing-signature-verification.js";
-
-const BASIC_AUTH_READ_HINTS: ReadonlyArray<string> = [
-  ".authorization",
-  "headers.authorization",
-  "request.authorization",
-  "getHeader.authorization",
-  // PHP request shape — Symfony / Laravel
-  "headers.get.authorization",
-  "request.headers.authorization",
-  // Generic basic-auth helper recognised across frameworks
-  "express.basicAuth",
-  "fastify.basicAuth",
-];
-
-const IP_READ_HINTS: ReadonlyArray<string> = [
-  ".ip",
-  ".ips",
-  ".socket.remoteAddress",
-  "request.client.host",
-  "request.remote_addr",
-  // PHP / Laravel
-  ".getClientIp",
-  ".header.x-forwarded-for",
-  "x-forwarded-for",
-];
-
-function reachesBasicAuthRead(symbols: ReadonlyArray<{ qualified_name: string }>): boolean {
-  for (const s of symbols) {
-    const n = s.qualified_name.toLowerCase();
-    for (const h of BASIC_AUTH_READ_HINTS) {
-      if (n.endsWith(h.toLowerCase()) || n.includes(h.toLowerCase())) return true;
-    }
-  }
-  return false;
-}
-
-function reachesIpAllowlistRead(symbols: ReadonlyArray<{ qualified_name: string }>): boolean {
-  for (const s of symbols) {
-    const n = s.qualified_name.toLowerCase();
-    for (const h of IP_READ_HINTS) {
-      if (n.endsWith(h.toLowerCase()) || n.includes(h.toLowerCase())) return true;
-    }
-  }
-  return false;
-}
+import {
+  CUSTOM_PHP_SIGNING_PREDICATES,
+  CUSTOM_SIGNING_PREDICATES,
+} from "../missing-signature-verification.js";
+import { inboundAuth } from "./inbound-auth.js";
 
 export const postmarkSigningPredicate: RulePredicate = async (
   handler: WebhookHandler,
-  _model: ProjectModel,
+  model: ProjectModel,
 ) => {
   if (handler.provider !== "postmark") return null;
   // sdk_verify_call evidence from build.ts overlay (inline middleware) — defer.
   if (handler.evidence.some((e) => e.kind === "sdk_verify_call" && e.provider === "postmark")) {
     return null;
   }
-  // At least one auth layer is reachable — defer to dedicated rules.
-  if (reachesBasicAuthRead(handler.reachable_symbols)) return null;
-  if (reachesIpAllowlistRead(handler.reachable_symbols)) return null;
-  // Neither basic-auth nor ip-allowlist reachable — handler is completely open.
-  return "not-verified";
+  const auth = inboundAuth(handler, model);
+  // At least one auth layer is present — defer to dedicated rules.
+  if (auth.authorization || auth.clientIp) return null;
+  return auth.opaque ? "manual-review" : "not-verified";
 };
 
 CUSTOM_SIGNING_PREDICATES["postmark"] = postmarkSigningPredicate;
-
-// Re-export the reachability helpers so the dedicated missing-basic-auth +
-// missing-ip-allowlist predicates can share the same hint lists.
-export { reachesBasicAuthRead, reachesIpAllowlistRead };
+// The source check works for PHP too, so it replaces the generic hash_hmac one.
+CUSTOM_PHP_SIGNING_PREDICATES["postmark"] = postmarkSigningPredicate;

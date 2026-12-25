@@ -25,7 +25,7 @@ applies_to:
   - deno
   - fastify
   - nextjs
-provider_docs_url: https://developers.linear.app/docs/graphql/webhooks
+provider_docs_url: https://linear.app/developers/webhooks
 references:
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide
   - https://owasp.org/www-project-top-ten/

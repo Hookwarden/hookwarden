@@ -33,7 +33,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developer.calendly.com/api-docs/EVHvthYDg5Bnc-webhook-signatures
+provider_docs_url: https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures
 references:
   - https://www.svix.com/blog/common-failure-modes-for-webhook-signatures/
   - https://hookdeck.com/webhooks/guides/webhook-security-vulnerabilities-guide

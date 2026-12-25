@@ -31,7 +31,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://developers.zoom.us/docs/api/rest/webhook-reference/
+provider_docs_url: https://developers.zoom.us/docs/api/webhooks/
 references:
   - https://codahale.com/a-lesson-in-timing-attacks/
   - https://cwe.mitre.org/data/definitions/208.html

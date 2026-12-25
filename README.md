@@ -96,6 +96,8 @@ Or install natively:
 | **macOS** | `brew install Hookwarden/tap/hookwarden` | `npm i -g hookwarden` · `npx hookwarden` |
 | **Windows** | `scoop bucket add hookwarden https://github.com/Hookwarden/scoop-bucket && scoop install hookwarden` | `npm i -g hookwarden` · `pip install hookwarden` |
 
+The PyPI package has Linux and Windows binaries only; on macOS use npm or Homebrew. This applies to `pip` and to the pre-commit hook, which installs from PyPI.
+
 Node 22+ is required for the npm/`npx`/macOS-brew paths; the standalone binaries (Linux x64/arm64, Windows x64) bundle the runtime. Direct binary downloads are intentionally unsigned (Gatekeeper / SmartScreen will warn) — prefer `brew` / `scoop` / `npm` / `pip`, which verify by SHA-256. → [Install guide](https://github.com/Hookwarden/hookwarden/tree/main/apps/docs/src/content/docs)
 
 ### Update
@@ -113,7 +115,7 @@ hookwarden --version   # check what you have
 | **npx** (no install) | `npx hookwarden@latest scan .` — `@latest` bypasses the npx cache |
 | **direct binary** | re-download from [Releases](https://github.com/Hookwarden/hookwarden/releases/latest) |
 
-Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.7.5` everywhere). Pin in CI with `npx hookwarden@0.7.5 scan .` if you want byte-stable verdicts across runs.
+Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.13.0` everywhere). Pin in CI with `npx hookwarden@0.13.0 scan .` if you want byte-stable verdicts across runs.
 
 ---
 
@@ -188,7 +190,7 @@ HOOKWARDEN_TOKEN=hw_… npx hookwarden scan --verify-secrets
 
 ## Auto-fix
 
-hookwarden doesn't just name the fix — it applies it. The `fix` subcommand mechanically rewrites the `safety: safe` subset across JS/TS, Python, PHP, and Go (covering timing-unsafe comparisons → `crypto.timingSafeEqual` / `hmac.compare_digest` / `hash_equals`, and raw-body misuse). The other 203 rules are architectural and emit per-finding fix prose instead.
+hookwarden doesn't just name the fix — it applies it. The `fix` subcommand mechanically rewrites the `safety: safe` subset across JS/TS, Python, PHP, and Go (covering timing-unsafe comparisons → `crypto.timingSafeEqual` / `hmac.compare_digest` / `hash_equals`, and raw-body misuse). The other 219 rules are architectural and emit per-finding fix prose instead.
 
 ```bash
 npx hookwarden fix ./your-app           # dry-run — prints a unified diff, writes nothing
@@ -239,7 +241,7 @@ The `state` column is the three-state verdict. Output is also available as byte-
 
 ## Languages, frameworks & providers
 
-**4 languages · 15 frameworks · 27 providers · 270 rules · 100% cited.** Every rule carries ≥1 external citation (CWE / RFC / Svix / Stripe spec) alongside the provider's own docs — auditors and reviewers can follow any finding back to a stable external source. JS/TS parse with Babel; Python, PHP, and Go with tree-sitter (WASM).
+**4 languages · 15 frameworks · 27 providers · 265 rules · 100% cited.** Every rule carries ≥1 external citation (CWE / RFC / Svix / Stripe spec) alongside the provider's own docs — auditors and reviewers can follow any finding back to a stable external source. JS/TS parse with Babel; Python, PHP, and Go with tree-sitter (WASM).
 
 | Language | Frameworks |
 |---|---|
@@ -260,6 +262,12 @@ The `state` column is the three-state verdict. Output is also available as byte-
 </p>
 
 Every rule carries fix guidance quoted from the provider's canonical security docs. Full per-rule reference and coverage matrix: **[rule reference](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/rules/index.mdx)**.
+
+### How the rules stay correct
+
+Every rule links to the provider's own documentation. Once a month [a job](https://github.com/Hookwarden/hookwarden/blob/main/scripts/check-provider-docs.mjs) reads those pages and checks that the links still work and that the signature header and hash the rules expect are the ones the provider documents. If they stop matching, it opens an issue.
+
+The first full check, in v0.13, found real mistakes: Intercom signs with SHA-1, not SHA-256, and Auth0 log streams send a static token, not a signature. Both are fixed. If a rule is wrong for your code, please [open an issue](https://github.com/Hookwarden/hookwarden/issues/new).
 
 ---
 
@@ -298,7 +306,7 @@ hookwarden is **specialized on purpose.** The general-purpose scanners below are
 | **snyk Code** | Broad vuln detection (paid SaaS) | No webhook rules; doesn't model HMAC reachability |
 | **GitGuardian / TruffleHog** | Secret-leak detection | Finds hardcoded secrets; doesn't audit whether verification is correct |
 | **Datadog Static Analysis** | Broad SAST; good cloud signal | No webhook specialization; low-signal for this bug class |
-| **hookwarden** | Webhook verification logic only | 270 rules (100% cited), 27 providers, three-state verdicts |
+| **hookwarden** | Webhook verification logic only | 265 rules (100% cited), 27 providers, three-state verdicts |
 
 hookwarden is **not** a general-purpose SAST or DAST scanner — it won't find XSS, SQL injection, or memory-safety bugs, and it isn't trying to. Keep semgrep, CodeQL, or your DAST for those. Already running one? hookwarden is additive — it finds the one class of bug they weren't built to catch.
 
@@ -334,6 +342,7 @@ A pnpm monorepo with a strict, CI-enforced dependency boundary: the engine is pu
 
 ## Roadmap
 
+- **✅ v0.13 — rules checked against provider docs** (fixes Intercom, Auth0, Postmark, Mailchimp and Linear; monthly automatic check) + local web UI (`hookwarden ui`) and HTML report.
 - **✅ v0.8 — `@hookwarden/mcp` developer preview** (Model Context Protocol server exposing `scan_handler` to Claude Code, Cursor, Continue, and the Anthropic Agent SDK — pasted handler code returns a 3-state verdict locally, zero-network, deterministic). → [MCP server](https://www.npmjs.com/package/@hookwarden/mcp)
 - **✅ v0.7.2 — references visible in output** (text renderer gains a `refs ›` block per finding; JSON envelope gains `scan.findings[].references: string[]`. v0.7.1 cited every rule; v0.7.2 makes citations actually visible to scan consumers).
 - **✅ v0.7.1 — rule-pack polish** (references backfilled on 142 grandfathered rules → 230 cited; test-path severity overrides on 219 rules → test fixtures no longer false-fire as critical/high).
@@ -346,7 +355,7 @@ A pnpm monorepo with a strict, CI-enforced dependency boundary: the engine is pu
 
 ## Contributing
 
-Rule-pack PRs are the highest-value contribution — adding a provider is a catalog edit plus N rule YAMLs, no new TypeScript in most cases. See the existing 21 in [`packages/rules/rules/`](./packages/rules/rules) as worked examples, and [CONTRIBUTING.md](./CONTRIBUTING.md).
+Rule-pack PRs are the highest-value contribution — adding a provider is a catalog edit plus N rule YAMLs, no new TypeScript in most cases. See the existing 27 in [`packages/rules/rules/`](./packages/rules/rules) as worked examples, and [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ```bash
 pnpm install && pnpm -r build && pnpm -r test

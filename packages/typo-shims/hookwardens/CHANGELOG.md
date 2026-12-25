@@ -1,5 +1,13 @@
 # hookwardens
 
+## 0.13.0
+
+### Patch Changes
+
+- Updated dependencies [213ff9a]
+- Updated dependencies [88d8932]
+  - hookwarden@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes

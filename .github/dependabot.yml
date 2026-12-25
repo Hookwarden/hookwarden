@@ -3,11 +3,13 @@ updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 10
+    # One PR for everything minor/patch. Separate PRs auto-merged on the same day each edited
+    # pnpm-lock.yaml and left it with a duplicate key, which broke every install on main.
     groups:
-      dev-dependencies:
-        dependency-type: development
+      minor-and-patch:
+        update-types: [minor, patch]
     ignore:
       # Node 22 LTS is the pinned runtime (CLAUDE.md) — @types/node tracks
       # 22.x, not 25.x. TypeScript majors are deliberate, reviewed upgrades,
@@ -19,4 +21,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

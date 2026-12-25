@@ -38,7 +38,7 @@ applies_to:
   - chi
   - gin
   - echo
-provider_docs_url: https://www.standardwebhooks.com/
+provider_docs_url: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
 references:
   - https://www.svix.com/
   - https://www.standardwebhooks.com/

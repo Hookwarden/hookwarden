@@ -26,6 +26,7 @@ import "./custom/twilio-signing.js";
 import "./custom/standardwebhooks-signing.js";
 import "./custom/hubspot-signing.js";
 import "./custom/mailchimp-url-secret.js";
+import "./custom/auth0-token.js";
 import "./custom/postmark-signing.js";
 import "./custom/notion-signing.js";
 
@@ -82,7 +83,6 @@ import {
   zoomMissingSignatureVerificationPredicate,
 } from "./missing-signature-verification.js";
 import {
-  auth0MissingTimestampCheckPredicate,
   bitbucketMissingTimestampCheckPredicate,
   calendlyMissingTimestampCheckPredicate,
   createMissingTimestampCheckPredicate,
@@ -109,7 +109,6 @@ import {
   postmarkMissingIpAllowlistPredicate,
 } from "./postmark-basic-auth.js";
 import {
-  auth0RawBodyMisusePredicate,
   bitbucketRawBodyMisusePredicate,
   calendlyRawBodyMisusePredicate,
   createRawBodyMisusePredicate,
@@ -141,7 +140,6 @@ import { stripeGoTimingUnsafeComparisonPredicate } from "./stripe-go-timing-unsa
 import { stripePhpTimingUnsafeComparisonPredicate } from "./stripe-php-timing-unsafe-comparison.js";
 import { createTestModeBypassPredicate } from "./test-mode-bypass.js";
 import {
-  auth0TimingUnsafeComparisonPredicate,
   bitbucketTimingUnsafeComparisonPredicate,
   calendlyTimingUnsafeComparisonPredicate,
   createTimingUnsafeComparisonPredicate,
@@ -164,7 +162,6 @@ import {
   zoomTimingUnsafeComparisonPredicate,
 } from "./timing-unsafe-comparison.js";
 import {
-  auth0UnreachableVerificationPredicate,
   bitbucketUnreachableVerificationPredicate,
   calendlyUnreachableVerificationPredicate,
   createUnreachableVerificationPredicate,
@@ -190,7 +187,6 @@ import {
 import { createVerificationErrorSwallowedPredicate } from "./verification-error-swallowed.js";
 import { createVerifyAfterSideEffectPredicate } from "./verify-after-side-effect.js";
 import {
-  auth0WrongHmacAlgorithmPredicate,
   bitbucketWrongHmacAlgorithmPredicate,
   calendlyWrongHmacAlgorithmPredicate,
   createWrongHmacAlgorithmPredicate,
@@ -614,16 +610,9 @@ export const ALL_PREDICATES: Readonly<Record<string, RulePredicate>> = {
   "docusign-missing-timestamp-check": docusignMissingTimestampCheckPredicate,
   "docusign-wrong-hmac-algorithm": docusignWrongHmacAlgorithmPredicate,
   "docusign-unreachable-verification": docusignUnreachableVerificationPredicate,
-  // Phase 8.3 Plan 06 Auth0 Log Streams pack (signing_input_format: 'raw_body' —
-  // Shopify analog; dedicated `Auth0-Signature` header, sha256/base64 per pinned
-  // default; doc-verification status recorded in 08.3-06-SUMMARY.md). No
-  // library-verified rule: Auth0 SDKs do not ship a webhook-verification helper.
+  // Phase 8.3 Plan 06 Auth0 Log Streams pack — static Authorization token, dispatched via the
+  // D-92 custom slot at predicates/custom/auth0-token.ts. No HMAC rules apply.
   "auth0-missing-signature-verification": auth0MissingSignatureVerificationPredicate,
-  "auth0-timing-unsafe-comparison": auth0TimingUnsafeComparisonPredicate,
-  "auth0-raw-body-misuse": auth0RawBodyMisusePredicate,
-  "auth0-missing-timestamp-check": auth0MissingTimestampCheckPredicate,
-  "auth0-wrong-hmac-algorithm": auth0WrongHmacAlgorithmPredicate,
-  "auth0-unreachable-verification": auth0UnreachableVerificationPredicate,
   // Phase 8.3 Plan 05 HubSpot v3 pack (signing_input_format: 'custom' — dispatches
   // via D-92 custom slot at predicates/custom/hubspot-signing.ts). Canonical-string
   // is `${httpMethod}${requestURI}${rawBody}${timestamp}` under `X-HubSpot-Signature-v3`,

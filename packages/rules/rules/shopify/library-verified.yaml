@@ -25,7 +25,7 @@ applies_to:
   - symfony
   - slim
   - vanilla-php
-provider_docs_url: https://shopify.dev/docs/api/shopify-api-node
+provider_docs_url: https://shopify.dev/docs/apps/build/webhooks/verify-deliveries
 references:
   - https://www.svix.com/
   - https://www.standardwebhooks.com/
