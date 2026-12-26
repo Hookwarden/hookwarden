@@ -69,17 +69,26 @@ function severityTotalsLine(counts: Record<ScanFinding["severity"], number>): st
   return `**Severity:** ${parts.join(", ")}`;
 }
 
+// Text up to the first full stop that ends a sentence: not one inside `code`, a number, a name like
+// stripe.webhooks, or "e.g.".
+const FIRST_SENTENCE = /^(?:`[^`]*`|[^`])*?(?<!\b(?:e\.g|i\.e|vs|etc))[.!?](?=\s+[A-Z`(]|\s*$)/;
+
 function fixHintFor(f: ScanFinding): string {
   const msg = (f.message ?? "").trim();
   if (msg === "") return "—";
-  // First sentence only — keeps the cell narrow. Fall back to the full message
-  // if no terminal punctuation is found.
-  const period = msg.indexOf(".");
-  return period > 0 ? msg.slice(0, period) : msg;
+  // Most rules explain the problem first and then the fix.
+  const advice = /^(?:Fix|Recommended)(?: \([^)]*\))?:\s*([\s\S]+)/m.exec(msg)?.[1] ?? msg;
+  return FIRST_SENTENCE.exec(advice)?.[0] ?? advice;
+}
+
+// A line break or a bare pipe ends a table cell, also inside `code`.
+function cell(text: string): string {
+  return text.replace(/\s+/g, " ").replace(/\\*\|/g, "\\|");
 }
 
 function tableRow(f: ScanFinding): string {
-  return `| ${f.severity} | \`${f.file_path}:${f.location.line}\` | \`${f.rule_id}\` | ${fixHintFor(f)} |`;
+  const location = `\`${f.file_path}:${f.location.line}\``;
+  return `| ${[f.severity, location, `\`${f.rule_id}\``, fixHintFor(f)].map(cell).join(" | ")} |`;
 }
 
 export function renderSummaryBody(input: RenderInput): string {
