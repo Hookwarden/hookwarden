@@ -107,6 +107,8 @@ const HELP_TEXT =
   `      --no-baseline            Disable baseline reading.\n` +
   `      --diff-only              Scan only files changed vs base ref.\n` +
   `      --diff-base R            Override auto-detected base ref.\n` +
+  `      --history                Also find secrets in the last 1000 commits, deleted files included.\n` +
+  `      --since R                Bound --history to a git ref or a date (YYYY-MM-DD).\n` +
   `      --config P               Path to hookwarden.config.yaml.\n` +
   `      --no-config              Bypass config-file discovery.\n` +
   `      --strict-suppressions    Promote stale suppressions to errors.\n` +
@@ -136,6 +138,8 @@ interface ParsedFlags {
   "no-baseline"?: boolean;
   "diff-only"?: boolean;
   "diff-base"?: string;
+  history?: boolean;
+  since?: string;
   config?: string;
   "no-config"?: boolean;
   "strict-suppressions"?: boolean;
@@ -175,6 +179,7 @@ const STRING_FLAGS: ReadonlyArray<{
   { long: "--fail-on", key: "fail-on" },
   { long: "--baseline", key: "baseline" },
   { long: "--diff-base", key: "diff-base" },
+  { long: "--since", key: "since" },
   { long: "--config", key: "config" },
   { long: "--min-parse-coverage", key: "min-parse-coverage" },
   { long: "--provider", key: "provider" },
@@ -194,6 +199,7 @@ const BOOLEAN_FLAGS: ReadonlyArray<{
   { long: "--no-color", key: "no-color" },
   { long: "--no-baseline", key: "no-baseline" },
   { long: "--diff-only", key: "diff-only" },
+  { long: "--history", key: "history" },
   { long: "--no-config", key: "no-config" },
   // Documented in --help and consumed by `scan` (suppress stderr tips / update notice).
   // Were missing from this allowlist, so the hand-rolled parser rejected them as unknown

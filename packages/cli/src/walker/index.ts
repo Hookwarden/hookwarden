@@ -125,12 +125,34 @@ async function buildRootIgnore(rootPath: string): Promise<IgnoreContext> {
   return { ig };
 }
 
+// Which paths a scan looks at, apart from .gitignore: hard-skipped directories, default test globs,
+// --exclude and --include. Shared by the disk walk and the git-history walk.
+export function createPathFilter(
+  options: Pick<WalkOptions, "scanTests" | "excludeGlobs" | "includeGlobs">,
+): (rel: string) => "keep" | "test" | "drop" {
+  const hardSkip = ignore().add([...HARD_SKIP_DIRS]);
+  const testIgnore = ignore().add([...DEFAULT_TEST_GLOBS]);
+  const excludeGlobs = options.excludeGlobs ?? [];
+  const includeGlobs = options.includeGlobs ?? [];
+  const userExclude = excludeGlobs.length > 0 ? ignore().add([...excludeGlobs]) : null;
+  const userInclude = includeGlobs.length > 0 ? ignore().add([...includeGlobs]) : null;
+  return (rel) => {
+    if (options.scanTests !== true && testIgnore.ignores(rel)) return "test";
+    if (hardSkip.ignores(rel)) return "drop";
+    // User --exclude: drop if matches.
+    if (userExclude?.ignores(rel)) return "drop";
+    // User --include: when set, drop unless matches (scope-limit semantics per
+    // .planning/cli-flag-expansion-v0.5.md decision).
+    if (userInclude !== null && !userInclude.ignores(rel)) return "drop";
+    return "keep";
+  };
+}
+
 export async function walkProject(options: WalkOptions): Promise<WalkResult> {
   const root = path.resolve(options.rootPath);
   const concurrency = options.concurrency ?? Math.min(8, os.availableParallelism?.() ?? 4);
   const maxFileSize = options.maxFileSize ?? 1_048_576;
   const followSymlinks = options.followSymlinks ?? false;
-  const scanTests = options.scanTests ?? false;
 
   // Single-file scan target (`hookwarden scan ./handler.ts`): short-circuit
   // the glob walk. We still run the size + allowlist + symlink checks so
@@ -186,26 +208,17 @@ export async function walkProject(options: WalkOptions): Promise<WalkResult> {
   // T-03-23: reject any candidate that resolves outside the root.
   // Build a separate `ignore` instance for the test-path filter so the existing
   // root .gitignore semantics are preserved.
-  const testIgnore = ignore().add([...DEFAULT_TEST_GLOBS]);
-  const excludeGlobs = options.excludeGlobs ?? [];
-  const includeGlobs = options.includeGlobs ?? [];
-  const userExclude = excludeGlobs.length > 0 ? ignore().add([...excludeGlobs]) : null;
-  const userInclude = includeGlobs.length > 0 ? ignore().add([...includeGlobs]) : null;
+  const pathFilter = createPathFilter(options);
   let testExcludedCount = 0;
   const filtered = candidates.filter((abs) => {
     const rel = path.relative(root, abs);
     if (rel === "" || rel.startsWith("..")) return false;
-    if (!scanTests && testIgnore.ignores(rel)) {
+    const verdict = pathFilter(rel);
+    if (verdict === "test") {
       testExcludedCount++;
       return false;
     }
-    if (ctx.ig.ignores(rel)) return false;
-    // User --exclude: drop if matches.
-    if (userExclude?.ignores(rel)) return false;
-    // User --include: when set, drop unless matches (scope-limit semantics per
-    // .planning/cli-flag-expansion-v0.5.md decision).
-    if (userInclude !== null && !userInclude.ignores(rel)) return false;
-    return true;
+    return verdict === "keep" && !ctx.ig.ignores(rel);
   });
 
   let symlinkCount = 0;

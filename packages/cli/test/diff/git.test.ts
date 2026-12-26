@@ -2,7 +2,7 @@
 // Builds throwaway tmpdir repos with the runGit-style array-arg discipline and asserts:
 //  - a committed-then-deleted secret blob IS enumerated by gitHistoryBlobs
 //  - the existing ACMR diff path does NOT include it (proves the gap + off-by-default contract)
-//  - resolveHistoryRange branches ref-vs-date and clamps the default to root
+//  - resolveHistoryRange branches ref-vs-date and bounds the default
 //  - binary blobs are classified out
 
 import { execFileSync } from "node:child_process";
@@ -116,12 +116,12 @@ describe("gitHistoryBlobs", () => {
 });
 
 describe("resolveHistoryRange", () => {
-  it("returns the whole history (clamped to root) when commit count <= default bound", () => {
+  it("bounds the walk to the last N commits by default", () => {
     const dir = initRepo();
     writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
-    expect(resolveHistoryRange(null, 1000, dir)).toEqual(["HEAD"]);
+    expect(resolveHistoryRange(null, 1000, dir)).toEqual(["--max-count=1000", "HEAD"]);
   });
 
   it("branches to <ref>..HEAD when --since resolves as a git ref", () => {
@@ -136,12 +136,13 @@ describe("resolveHistoryRange", () => {
     expect(resolveHistoryRange(base, 1000, dir)).toEqual([`${base}..HEAD`]);
   });
 
-  it("branches to --since=<date> when --since is not a ref", () => {
+  it("branches to --max-age=<epoch> (local midnight) when --since is a date", () => {
     const dir = initRepo();
     writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
-    expect(resolveHistoryRange("2020-01-01", 1000, dir)).toEqual(["--since=2020-01-01", "HEAD"]);
+    const epoch = new Date(2020, 0, 1).getTime() / 1000;
+    expect(resolveHistoryRange("2020-01-01", 1000, dir)).toEqual([`--max-age=${epoch}`, "HEAD"]);
   });
 
   it("throws on an empty --since value", () => {

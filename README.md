@@ -154,8 +154,9 @@ npx hookwarden scan ./your-app --format html > report.html   # one offline file 
 
 By default `scan` only looks at your working tree. `--history` also walks the
 git history — including files that were **committed then deleted** before HEAD —
-so a secret that was force-pushed away is still found. It's off by default and
-bounded to the last 1000 commits; narrow it with `--since <ref|date>`:
+so a secret that was removed later is still found. Only leaked secrets are
+reported from the history, not old handlers that have been fixed. It's off by
+default and bounded to the last 1000 commits; narrow it with `--since <ref|date>`:
 
 ```bash
 npx hookwarden scan --history                 # last 1000 commits
@@ -163,6 +164,8 @@ npx hookwarden scan --history --since v1.0.0   # since a tag/ref
 npx hookwarden scan --history --since 2026-01-01
 ```
 
+It reads the commits reachable from HEAD in your clone. A shallow clone has only
+a few, so in CI set `fetch-depth: 0`; hookwarden prints a warning otherwise.
 `--history` is fully open-source and never requires a token.
 
 ### Live verification (`--verify-secrets`)

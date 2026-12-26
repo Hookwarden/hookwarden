@@ -188,8 +188,10 @@ npx hookwarden scan --history --since v1.0.0    # since a tag/ref
 npx hookwarden scan --history --since 2026-01-01
 ```
 By default `scan` only inspects the working tree. `--history` also walks the git
-history — **including files deleted before HEAD** — so a secret that was
-force-pushed away is still found (closing the trufflehog/gitleaks parity gap).
+history — **including files deleted before HEAD** — so a secret that was removed
+later is still found. Only leaked secrets are reported from the history, not old
+handlers that have been fixed. It reads the commits reachable from HEAD in your
+clone; a shallow clone prints a warning (in CI set `fetch-depth: 0`).
 Off by default, bounded to the last 1000 commits unless `--since` narrows it, and
 fully open-source — it never needs a token.
 

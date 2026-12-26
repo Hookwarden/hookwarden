@@ -15,7 +15,7 @@ import { ConfigError, loadConfigFromCwd } from "../config/loader.js";
 import { type ResolvedConfig, resolveConfig } from "../config/precedence.js";
 import { GitNotInWorkTreeError } from "../diff/git.js";
 import { computeExitCode } from "../exit-codes.js";
-import { runHistoryScan } from "../history/walk.js";
+import { isLeakFinding, runHistoryScan } from "../history/walk.js";
 import { checkVerifyEntitlement, upsellMessage } from "../liveness/entitlement.js";
 import { extractCredential, probeLiveness } from "../liveness/index.js";
 import { remapForLiveness } from "../liveness/verdict.js";
@@ -72,18 +72,12 @@ const VALID_FORMAT: ReadonlySet<string> = new Set(["text", "json", "sarif", "htm
 const VALID_PROVIDERS: ReadonlySet<string> = new Set(Object.keys(PROVIDER_CATALOG));
 const VALID_SEVERITY_CLASSES: ReadonlySet<string> = new Set(SEVERITY_CLASS_GROUP_NAMES);
 
-// Phase 28 LEAK-06 — a LEAK finding is a hardcoded-credential leak (the
-// `*/hardcoded-secret-prefix` rules). Only these carry a probeable raw value.
-function isLeakFinding(f: Finding): boolean {
-  return f.rule_id.endsWith("/hardcoded-secret-prefix");
-}
-
 function withUnverified(f: Finding): Finding {
   return { ...f, metadata: { ...f.metadata, liveness: "unverified" } };
 }
 
 /**
- * Attach the liveness facet to every LEAK finding. Without `verify`, all are
+ * Attach the liveness facet to every LEAK finding (only these carry a probeable raw value). Without `verify`, all are
  * `unverified` (SC#2). With `verify`, each api-key-class leak is re-extracted
  * from the user's own source (the finding location spans the handler, and the
  * snippet is redacted — so the raw value is recovered here, in-memory only) and
@@ -342,9 +336,9 @@ export async function runScanCommand(args: ScanArgs): Promise<number> {
           .filter((s) => s !== "")
       : [];
 
-  // Phase 28 — --history dispatches to the git-history walk (deleted-inclusive blob scan).
-  // OSS + ungated; a non-empty --since is already validated above. A git failure (not a work
-  // tree, or a rev-list-rejected range) is a config-class error → exit 3.
+  // Phase 28 — --history adds the git-history walk (deleted-inclusive blob scan) to the scan.
+  // OSS + ungated. A git failure (not a work tree, a --since that is neither a ref nor a past
+  // date) is a config-class error → exit 3.
   let scan: RunScanOutput;
   if (args.history === true) {
     try {
@@ -353,6 +347,9 @@ export async function runScanCommand(args: ScanArgs): Promise<number> {
         resolvedConfig,
         since: args.since ?? null,
         defaultN: 1000,
+        diffOnly,
+        diffBase: args["diff-base"] ?? null,
+        baselineWrite,
         verbose,
         providerFilter,
         severityClassGroup,
@@ -588,7 +585,7 @@ export const scanCommand = defineCommand({
     history: {
       type: "boolean",
       description:
-        "Scan the git history for leaked secrets, INCLUDING files deleted before HEAD (default scans the worktree only). Off by default; bounded to the last 1000 commits unless --since is given.",
+        "Also scan the git history for leaked secrets, INCLUDING files deleted before HEAD (default scans the worktree only). Off by default; bounded to the last 1000 commits unless --since is given.",
     },
     since: {
       type: "string",

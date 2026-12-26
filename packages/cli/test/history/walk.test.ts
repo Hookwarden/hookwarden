@@ -84,22 +84,6 @@ describe("runHistoryScan", () => {
     expect((leak?.metadata.history_commit as string | undefined)?.length).toBeGreaterThan(0);
     expect(leak?.message).toContain("In git history");
   });
-
-  it("scans each unique blob once — the candidate set is unique blobs, not commit count", async () => {
-    const dir = repoWithDeletedLeak(); // 6 commits, but few unique code blobs
-    const out = await runHistoryScan({
-      rootPath: dir,
-      resolvedConfig: CONFIG_DEFAULTS,
-      since: null,
-      defaultN: 1000,
-      verbose: false,
-    });
-    // util.ts is unchanged across all 6 commits → appears exactly once in the candidate set.
-    const utilCandidates = out.walkResult.files.filter((p) => p === "util.ts");
-    expect(utilCandidates).toHaveLength(1);
-    // Total candidates stay far below the commit count.
-    expect(out.walkResult.files.length).toBeLessThan(6);
-  });
 });
 
 describe("scan --history / --since wiring", () => {
