@@ -275,7 +275,13 @@ function parseFlags(argv: ReadonlyArray<string>): ParseResult {
     }
     if (arg.startsWith("-")) {
       // D-65 — unknown flag is a config error (exit 3).
-      return { flags: out, error: `unknown flag '${arg}'` };
+      return {
+        flags: out,
+        error:
+          arg === "--fix"
+            ? "there is no --fix flag. Use 'hookwarden fix [<path>]' to apply fixes"
+            : `unknown flag '${arg}'`,
+      };
     }
     i++;
   }

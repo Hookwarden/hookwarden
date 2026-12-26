@@ -389,6 +389,8 @@ export async function runScanCommand(args: ScanArgs): Promise<number> {
   // are made — findings stay unverified. On allow, each api-key-class leak is
   // probed CLI→provider and remapped (live→critical, dead→info). This runs
   // BEFORE the exit-code computation so a live leak gates --fail-on.
+  // Not reachable from the command line and not documented: it needs a token from a hosted plan that
+  // is not open, and GitHub's /user answers 403 for the `ghs_` tokens the rule finds.
   const verifySecrets = args["verify-secrets"] === true;
   let livenessEnabled = false;
   if (verifySecrets) {

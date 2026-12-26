@@ -195,25 +195,6 @@ clone; a shallow clone prints a warning (in CI set `fetch-depth: 0`).
 Off by default, bounded to the last 1000 commits unless `--since` narrows it, and
 fully open-source — it never needs a token.
 
-**Live verification — is the leaked key still active? (`--verify-secrets`):**
-```bash
-# Team tier — not open yet. Without a token the flag makes no provider calls.
-HOOKWARDEN_TOKEN=hw_… npx hookwarden scan --verify-secrets
-```
-`--verify-secrets` checks whether a leaked **API-key-class** credential (Stripe
-`rk_`/`sk_`, GitHub `ghs_`) is still *alive* by making a single read-only call to
-the secret's **own** provider, straight from your machine — hookwarden never sees
-the secret. A `live` leak is escalated to `critical`; a `dead` (rotated/revoked)
-one is downgraded to `info`. It's part of the **paid team tier, which isn't open yet**;
-off by default and explicit opt-in only.
-
-- The credential is held in-memory only and redacted in all output.
-- The entitlement check transmits **only** your token — never the secret.
-- A webhook **signing** secret (`whsec_`, GitHub webhook secret) is always
-  reported `unverified` — no provider can confirm a signing secret's liveness.
-- Without a valid `HOOKWARDEN_TOKEN`, findings are reported `unverified` and no
-  provider call is made.
-
 See [Install](#-install) for permanent install via npm, Homebrew, Scoop, or PyPI. Full flag reference: `npx hookwarden --help`.
 
 ---
@@ -705,7 +686,7 @@ pre-commit hook · Homebrew tap · Scoop/WinGet manifests · standalone binaries
 
 **✅ v0.9 — Go support.** net/http, chi, gin and echo handlers, with a `bytes.Equal` → `hmac.Equal` rule and fixer.
 
-**✅ v0.10 — Leaked secrets.** `scan --history` searches git history; `scan --verify-secrets` (paid team tier, not open yet) checks whether a leaked API key is still live.
+**✅ v0.10 — Leaked secrets.** `scan --history` searches git history.
 
 **✅ v0.11 — Next.js Pages Router.** Webhook handlers under `pages/api/**` are detected.
 

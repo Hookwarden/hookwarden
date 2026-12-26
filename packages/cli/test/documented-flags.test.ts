@@ -14,7 +14,6 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 // Shown in the docs, refused by the command. Remove an entry when its flag starts working.
 const KNOWN_REFUSED = [
   "--fix", // cli/fix.mdx explains why `scan --fix` does not exist
-  "--verify-secrets", // documented as "team tier, not open yet"; never added to the parser
 ];
 
 afterEach(() => vi.restoreAllMocks());
@@ -33,6 +32,12 @@ function documentedFlags(text: string): string[] {
   const inline = text.match(/`--[a-z][^`\n]*`/g) ?? [];
   return [...commands, ...inline].flatMap((s) => s.match(/(?<![\w-])--[a-z][a-z-]*/g) ?? []);
 }
+
+it("scan --fix points to the fix command", async () => {
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  expect(await main(["scan", ".", "--fix"])).toBe(3);
+  expect(stderr.mock.calls.join("")).toContain("hookwarden fix [<path>]");
+});
 
 it("accepts every documented flag", async () => {
   let help = "";

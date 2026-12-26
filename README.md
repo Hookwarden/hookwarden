@@ -168,27 +168,6 @@ It reads the commits reachable from HEAD in your clone. A shallow clone has only
 a few, so in CI set `fetch-depth: 0`; hookwarden prints a warning otherwise.
 `--history` is fully open-source and never requires a token.
 
-### Live verification (`--verify-secrets`)
-
-`--verify-secrets` checks whether a leaked **API-key-class** credential is still
-*alive* by making a single read-only call to the secret's **own** provider
-(Stripe / GitHub) directly from your machine — hookwarden never sees the secret.
-A `live` leak is escalated to `critical`; a `dead` (rotated/revoked) one is
-downgraded to `info`. It's part of the **paid team tier, which isn't open yet**; off by default and
-explicit opt-in only.
-
-```bash
-# Team tier — not open yet. Without a token the flag makes no provider calls.
-HOOKWARDEN_TOKEN=hw_… npx hookwarden scan --verify-secrets
-```
-
-- The credential is held in-memory only and redacted in all output.
-- The entitlement check transmits **only** your token — never the secret.
-- A webhook **signing** secret (`whsec_`, GitHub webhook secret) is always
-  reported `unverified` — no provider can confirm a signing secret's liveness.
-- Without a valid `HOOKWARDEN_TOKEN`, findings are reported `unverified` and no
-  provider call is made.
-
 ---
 
 ## Auto-fix
