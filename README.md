@@ -197,10 +197,10 @@ hookwarden doesn't just name the fix — it applies it. The `fix` subcommand mec
 
 ```bash
 npx hookwarden fix ./your-app           # dry-run — prints a unified diff, writes nothing
-npx hookwarden fix ./your-app --write   # atomic staging, re-scan, then rename into place
+npx hookwarden fix ./your-app --write   # staging, re-scan, then rename into place
 ```
 
-Every rewrite lands in a staging dir and is re-scanned before replacing the original; the fixer never edits inside strings or comments. → [hookwarden fix](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/fix.mdx) · [Safety levels](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/safety-levels.mdx)
+Every rewrite lands in a staging dir and is re-scanned before replacing the original. If the finding is still there, a new one appears, or the file no longer parses, the original stays untouched and the command says so (exit 1). The fixer never edits inside strings or comments. → [hookwarden fix](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/fix.mdx) · [Safety levels](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/safety-levels.mdx)
 
 ---
 

@@ -7,6 +7,7 @@
 import { promises as fs, statSync } from "node:fs";
 import * as path from "node:path";
 import {
+  type Finding,
   type GoRuntime,
   initGoRuntime,
   initPhpRuntime,
@@ -37,7 +38,7 @@ import { ALL_CODEGEN_ROUTINES } from "@hookwarden/rules";
 import { defineCommand } from "citty";
 import { ConfigError, loadConfigFromCwd } from "../config/loader.js";
 import { type ResolvedConfig, resolveConfig } from "../config/precedence.js";
-import { runScan } from "../pipeline.js";
+import { type RunScanInput, runScan } from "../pipeline.js";
 import { shouldUseAnsi } from "../walker/tty.js";
 import { loadGoWasmBytes, loadPhpWasmBytes, loadPythonWasmBytes } from "../wasm/loader.js";
 
@@ -94,7 +95,7 @@ export async function runFixCommand(args: FixArgs): Promise<number> {
     process.stderr.write(`error: ${plan.error}\n`);
     return plan.code;
   }
-  const { result, cwd } = plan;
+  const { result } = plan;
 
   // Step 5 — Conflict detection short-circuit.
   if (result.suggestion !== null) {
@@ -103,13 +104,18 @@ export async function runFixCommand(args: FixArgs): Promise<number> {
   }
 
   // Step 6 — Apply via atomic staging when --write.
-  if (!dryRun && result.fixes.length > 0) await writeFixes(cwd, result.fixes);
+  const written = !dryRun && result.fixes.length > 0 ? await writeFixes(plan, result.fixes) : null;
 
   // Step 7 — Render output.
   if (format === "json") {
     process.stdout.write(`${JSON.stringify(buildJsonSchema(result), null, 2)}\n`);
   } else {
     renderTextResult(result, useAnsi);
+  }
+  if (written !== null && written.refused.length > 0) {
+    for (const r of written.refused) process.stderr.write(`error: ${describeRefusal(r)}\n`);
+    process.stderr.write(`The refused rewrite is kept in ${written.stagingDir} for inspection.\n`);
+    return 1;
   }
 
   return 0;
@@ -121,9 +127,14 @@ export interface PlanFixesInput {
   readonly options: FixOptions;
 }
 
-export type PlanFixesOutput =
-  | { readonly result: FixResult; readonly cwd: string }
-  | { readonly error: string; readonly code: 2 | 3 };
+export interface FixPlan {
+  readonly result: FixResult;
+  readonly cwd: string;
+  readonly scanInput: RunScanInput; // the scan the plan is based on, and what it found
+  readonly findings: ReadonlyArray<Finding>;
+}
+
+export type PlanFixesOutput = FixPlan | { readonly error: string; readonly code: 2 | 3 };
 
 /**
  * Steps 1–4 of `hookwarden fix`: resolve config, scan, re-parse the touched files,
@@ -159,14 +170,15 @@ export async function planFixes(input: PlanFixesInput): Promise<PlanFixesOutput>
   }
 
   // Step 2 — Initial scan.
-  const scanOutput = await runScan({
+  const scanInput: RunScanInput = {
     rootPath,
     resolvedConfig,
     diffOnly: false,
     diffBase: null,
     baselineWrite: false,
     verbose: false,
-  });
+  };
+  const scanOutput = await runScan(scanInput);
   if (scanOutput.engineError !== null) return { error: scanOutput.engineError.message, code: 2 };
 
   // Step 3 — Re-parse the touched files so the codegen routines can run.
@@ -182,7 +194,7 @@ export async function planFixes(input: PlanFixesInput): Promise<PlanFixesOutput>
     const result = input.options.write
       ? await applyFixes(scanOutput.result, scanOutput.ruleSet, input.options, context)
       : await dryRunFixes(scanOutput.result, scanOutput.ruleSet, input.options, context);
-    return { result, cwd };
+    return { result, cwd, scanInput, findings: scanOutput.result.findings };
   } catch (e) {
     if (e instanceof FixModeNonTtyRejectedError) {
       // D-12 verbatim user-visible message — lives in the CLI handler only.
@@ -192,8 +204,29 @@ export async function planFixes(input: PlanFixesInput): Promise<PlanFixesOutput>
   }
 }
 
-/** Step 6 of `hookwarden fix`: write edits via atomic staging (one commit for all files). */
-export async function writeFixes(cwd: string, fixes: ReadonlyArray<FixEdit>): Promise<void> {
+export interface RefusedFix {
+  readonly filePath: string;
+  readonly reason: string;
+}
+
+export interface WriteFixesOutput {
+  readonly refused: ReadonlyArray<RefusedFix>;
+  readonly stagingDir: string | null; // kept only when something was refused
+}
+
+export function describeRefusal(r: RefusedFix): string {
+  return `${r.filePath}: ${r.reason}. The file was not changed.`;
+}
+
+/**
+ * Step 6 of `hookwarden fix`: stage the edits, re-scan the project with the staged copies in place
+ * of the originals, and rename only the copies that pass. Every other original stays untouched.
+ */
+export async function writeFixes(
+  plan: FixPlan,
+  fixes: ReadonlyArray<FixEdit>,
+): Promise<WriteFixesOutput> {
+  const { cwd } = plan;
   await ensureGitignoreEntry(cwd);
   const run = await createStagingRun(cwd);
   // Group edits by file, build the post-edit source per file, then stage.
@@ -208,7 +241,67 @@ export async function writeFixes(cwd: string, fixes: ReadonlyArray<FixEdit>): Pr
     const next = applyEditsInPlace(original, edits);
     await stageFile(run, filePath, next);
   }
-  await commitStaging(run);
+
+  // Drop the files that fail and scan the rest again, because they were checked together.
+  const refused: RefusedFix[] = [];
+  let staged = run.stagedFiles;
+  while (staged.length > 0) {
+    const after = await runScan({
+      ...plan.scanInput,
+      readFrom: new Map(staged.map((f) => [f.from, f.staged])),
+    });
+    if (after.engineError !== null) throw after.engineError;
+    const kept = new Set(staged.map((f) => f.rel));
+    const edits = fixes.filter((f) => kept.has(f.filePath));
+    const failed = findRegressions(plan.findings, after.result.findings, edits);
+    if (failed.size === 0) break;
+    // A problem in a file that was not edited cannot be pinned on one edit: keep none of them.
+    const elsewhere = [...failed].find(([file]) => !kept.has(file));
+    for (const rel of kept) {
+      const reason = failed.get(rel) ?? (elsewhere && `${elsewhere[1]} (in ${elsewhere[0]})`);
+      if (reason !== undefined) refused.push({ filePath: rel, reason });
+    }
+    const out = new Set(refused.map((r) => r.filePath));
+    staged = staged.filter((f) => !out.has(f.rel));
+  }
+  await commitStaging({ ...run, stagedFiles: staged }, { keepStagingDir: refused.length > 0 });
+  return { refused, stagingDir: refused.length > 0 ? run.stagingDir : null };
+}
+
+// File → what is wrong with it after the edits. Each edit must remove one finding of its rule, and
+// no rule may report more than before. Findings are counted per file and rule: an edit moves lines
+// and can change fingerprints. `verified` findings are good news, not problems.
+function findRegressions(
+  before: ReadonlyArray<Finding>,
+  after: ReadonlyArray<Finding>,
+  edits: ReadonlyArray<FixEdit>,
+): Map<string, string> {
+  const key = (file: string, rule: string): string => JSON.stringify([file, rule]);
+  const allowed = new Map<string, number>();
+  const add = (k: string, n: number): void => void allowed.set(k, (allowed.get(k) ?? 0) + n);
+  for (const f of before) if (f.state !== "verified") add(key(f.file_path, f.rule_id), 1);
+  const edited = new Set<string>();
+  for (const e of edits) {
+    const k = key(e.filePath, e.ruleId);
+    edited.add(k);
+    if (allowed.has(k)) add(k, -1);
+  }
+  const out = new Map<string, string>();
+  for (const f of after) {
+    if (f.state === "verified") continue;
+    const k = key(f.file_path, f.rule_id);
+    add(k, -1);
+    if ((allowed.get(k) ?? 0) >= 0 || out.has(f.file_path)) continue;
+    out.set(
+      f.file_path,
+      f.rule_id === "engine/parse-error"
+        ? "the fixed file no longer parses"
+        : edited.has(k)
+          ? `after the fix, ${f.rule_id} is still there`
+          : `the fix causes a new finding: ${f.rule_id}`,
+    );
+  }
+  return out;
 }
 
 function uniqueFilePaths(findings: ReadonlyArray<{ readonly file_path: string }>): string[] {

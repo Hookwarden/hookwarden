@@ -12,7 +12,7 @@ description: Apply mechanical fixes for safety:safe webhook-verification finding
 npx hookwarden fix ./your-app
 
 # Apply: rewrites stage in .hookwarden-fix-staging/<run-id>/, re-scan
-# verifies zero new findings, then atomic rename into place
+# verifies the finding is gone and nothing new appeared, then rename into place
 npx hookwarden fix ./your-app --write
 ```
 
@@ -31,6 +31,7 @@ npx hookwarden fix ./your-app --write
 ## Exit codes
 
 - `0` — success / nothing to fix
+- `1` — with `--write`: the re-scan refused at least one rewrite; that file was not changed
 - `2` — engine error (parse failure, internal bug)
 - `3` — config error (bad flag value, `scan --fix` rejection, conflict-resolution loop)
 
@@ -42,7 +43,9 @@ npx hookwarden fix ./your-app --write
 2. **Semantic-preserving** — non-pathological inputs produce identical observable behavior.
 3. **Strengthens or preserves security** — the rewrite never weakens an existing property.
 4. **No new imports needed** — OR the required import is added atomically in the same transaction.
-5. **No type errors introduced** — TypeScript code is checked against the touched files.
+5. **Proven by a re-scan** — before anything is replaced, the project is scanned again with the staged files. A file is replaced only if the finding is gone, no new finding appeared, and it still parses. Otherwise the original stays untouched and the staged copy is kept in `.hookwarden-fix-staging/<run-id>/`.
+
+Types are not checked. Run your own type check and tests after `--write`.
 
 The fixer NEVER edits inside template literals (JS/TS), triple-quoted strings (Python), heredocs / nowdocs / encapsed strings (PHP), or comments. The forbidden-range mask runs before every edit.
 

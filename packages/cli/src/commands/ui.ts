@@ -10,7 +10,7 @@ import { ConfigError, loadConfigFromCwd } from "../config/loader.js";
 import { resolveConfig } from "../config/precedence.js";
 import { runScan } from "../pipeline.js";
 import { renderJson } from "../render/index.js";
-import { planFixes, writeFixes } from "./fix.js";
+import { describeRefusal, planFixes, writeFixes } from "./fix.js";
 
 export interface UiArgs {
   readonly path?: string;
@@ -126,7 +126,10 @@ export function buildHandlers(root: string, rulesDir: string | undefined): UiHan
       if ("error" in plan) throw new Error(plan.error);
       if (plan.result.suggestion !== null) throw new Error(plan.result.suggestion.trim());
       const edits = plan.result.fixes.filter((f) => f.filePath === file && f.safety === "safe");
-      if (edits.length > 0) await writeFixes(plan.cwd, edits);
+      if (edits.length > 0) {
+        const { refused } = await writeFixes(plan, edits);
+        if (refused[0] !== undefined) throw new Error(describeRefusal(refused[0]));
+      }
       return { applied: edits.length, scan: await scan() };
     },
   };

@@ -92,6 +92,9 @@ export interface RunScanInput {
   // for detection" seam: the engine's secret_literal_match matcher runs unchanged on
   // blob text. Parallel to `fileList`; takes precedence when both are set.
   readonly virtualFiles?: ReadonlyArray<{ readonly path: string; readonly text: string }>;
+  // Absolute path → file to read instead. `fix --write` scans its staged copies in the place of the
+  // originals this way, with the rest of the project around them.
+  readonly readFrom?: ReadonlyMap<string, string>;
 }
 
 export interface RunScanOutput {
@@ -342,7 +345,10 @@ export async function runScan(input: RunScanInput): Promise<RunScanOutput> {
         ? virtualFiles.map((vf) => limit(async () => parseByPath(vf.path, vf.text)))
         : walkResult.files.map((abs) =>
             limit(async () =>
-              parseByPath(path.relative(scanDir, abs), await fs.readFile(abs, "utf-8")),
+              parseByPath(
+                path.relative(scanDir, abs),
+                await fs.readFile(input.readFrom?.get(abs) ?? abs, "utf-8"),
+              ),
             ),
           ),
     );

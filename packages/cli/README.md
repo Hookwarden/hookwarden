@@ -249,7 +249,7 @@ npx hookwarden fix ./your-app --write
 
 **Safety contract:**
 
-- **Atomic staging** — every rewrite lands in `.hookwarden-fix-staging/<run-id>/` first; the original files are renamed into place only after a re-scan confirms zero new findings. On any failure, the staging dir persists for inspection.
+- **Atomic staging** — every rewrite lands in `.hookwarden-fix-staging/<run-id>/` first; a staged file replaces the original only after a re-scan of the project confirms that the finding is gone, no new one appeared, and the file still parses. Otherwise the original stays untouched, the command names the file and the reason and exits 1, and the staged copy is kept for inspection.
 - **Forbidden-range mask** — the fixer NEVER edits inside template literals (JS/TS), triple-quoted strings (Python), heredocs/nowdocs/encapsed strings (PHP), or comments. Mask runs before every edit.
 - **Conflict resolver** — when two findings target overlapping byte ranges, the fixer aborts the commit and prints an `--only <rule-id>` recipe so you can apply them one at a time.
 - **Versioned JSON schema** — `--format json` emits a machine-readable diff with a `version` field for IDE-plugin and CI tooling.
