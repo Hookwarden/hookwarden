@@ -2,7 +2,7 @@
 // Rule-id REQUIRED — no silent global suppression. Comment extraction consumes ParsedFile.raw_ast and
 // switches on dialect ("babel" | "tree-sitter-python" | "tree-sitter-php"); never re-initializes a parser.
 
-import type { ParsedFile } from "@hookwarden/engine";
+import type { Finding, ParsedFile } from "@hookwarden/engine";
 
 const DISABLE_NEXT_RE = /hookwarden-disable-next-line\s+([\w/,\s.-]+)/;
 const DISABLE_LINE_RE = /hookwarden-disable-line\s+([\w/,\s.-]+)/;
@@ -192,4 +192,11 @@ export function extractInlineSuppressions(files: ReadonlyArray<ParsedFile>): Inl
   }
 
   return { perLine, entries };
+}
+
+// Lines where an ignore comment applies to this finding: its own line and, for a secret written
+// inside a handler, the handler's first line.
+export function suppressionLines(f: Finding): ReadonlyArray<number> {
+  const handlerLine = f.metadata["handler_line"];
+  return typeof handlerLine === "number" ? [f.location.line, handlerLine] : [f.location.line];
 }

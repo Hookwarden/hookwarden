@@ -2,8 +2,8 @@
 // emits one Finding per (rule, handler) match per D-30 (engine never dedups; renderer rollups).
 
 import { computeFindingId, computePrimaryLocationLineHash } from "../findings/fingerprint.js";
-import type { Finding, FindingId, Verdict } from "../types/finding.js";
-import type { WebhookHandler } from "../types/handler.js";
+import type { Finding, FindingId, SourceLocation, Verdict } from "../types/finding.js";
+import type { WebhookEvidence, WebhookHandler } from "../types/handler.js";
 import type { ProjectModel } from "../types/project-model.js";
 import type { RuleDefinition, RuleSet } from "../types/rule-set.js";
 import { applyMatcher } from "./matchers.js";
@@ -37,9 +37,11 @@ export async function evaluateRulesForHandler(
     if (!ruleAppliesToFramework(rule, handler.framework)) continue;
     const verdict = await runRule(rule, handler, model, ruleSet);
     if (verdict === null) continue; // rule does not apply
-    const finding = await buildFinding(rule, handler, verdict);
-    findings.push(finding);
-    findingsRef.push(finding.id);
+    for (const site of findingSites(rule, handler)) {
+      const finding = await buildFinding(rule, handler, verdict, site);
+      findings.push(finding);
+      findingsRef.push(finding.id);
+    }
     if (VERDICT_RANK[verdict] > VERDICT_RANK[worst]) worst = verdict;
   }
   return { findings, findings_ref: findingsRef, worst_state: worst };
@@ -89,17 +91,57 @@ async function runRule(
   return matcherVerdict ?? predicateVerdict;
 }
 
+interface FindingSite {
+  readonly location: SourceLocation;
+  readonly line_text: string; // fingerprint input; never contains the secret
+  readonly snippet: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+// Where a rule's findings point. A leaked secret is reported once per literal, at the literal; every
+// other rule is about the handler as a whole.
+function findingSites(rule: RuleDefinition, handler: WebhookHandler): ReadonlyArray<FindingSite> {
+  const whole: FindingSite = {
+    location: handler.location,
+    line_text: extractLineFromHandler(handler),
+    snippet: handler.redacted_snippet,
+  };
+  if (rule.matcher?.name !== "secretLiteralPrefix") return [whole];
+  const literals = handler.evidence.filter(
+    (e) => e.kind === "secret_literal_match" && e.detail === rule.matcher?.args["prefix"],
+  );
+  const seen = new Map<string, number>();
+  return literals.map((e: WebhookEvidence) => {
+    // The first literal inside a handler keeps the fingerprint this rule always had, so baselines
+    // written before stay valid. The others get their own: sharing one would let a baselined secret
+    // hide a second one.
+    const text = e.symbol === undefined ? whole.line_text : `${e.symbol} = <SECRET_LITERAL>`;
+    const nth = (seen.get(text) ?? 0) + 1;
+    seen.set(text, nth);
+    return {
+      location: e.location,
+      line_text: nth === 1 ? text : `${text} #${nth}`,
+      snippet: e.symbol === undefined ? whole.snippet : text,
+      metadata: {
+        secret_prefix: e.detail,
+        // Ignore comments written when this rule still pointed at the handler keep working.
+        ...(e.symbol === undefined ? { handler_line: handler.location.line } : {}),
+      },
+    };
+  });
+}
+
 async function buildFinding(
   rule: RuleDefinition,
   handler: WebhookHandler,
   verdict: Verdict,
+  site: FindingSite,
 ): Promise<Finding> {
-  const lineText = extractLineFromHandler(handler);
   const primaryLocationLineHash = await computePrimaryLocationLineHash({
     rule_id: rule.rule_id,
     file_path: handler.file_path,
     node_kind: "WebhookHandler",
-    line_text: lineText,
+    line_text: site.line_text,
   });
   const id = await computeFindingId({
     rule_id: rule.rule_id,
@@ -114,12 +156,16 @@ async function buildFinding(
     severity: rule.severity,
     state: verdict,
     file_path: handler.file_path,
-    location: handler.location,
-    snippet: handler.redacted_snippet,
+    location: site.location,
+    snippet: site.snippet,
     handler_id: handler.id,
     primary_location_line_hash: primaryLocationLineHash,
     message: rule.message,
-    metadata: { framework: handler.framework, route_pattern: handler.route_pattern },
+    metadata: {
+      framework: handler.framework,
+      route_pattern: handler.route_pattern,
+      ...site.metadata,
+    },
   };
 }
 

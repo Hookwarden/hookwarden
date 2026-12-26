@@ -63,13 +63,23 @@ describe("extractCredential", () => {
     "});",
   ].join("\n");
 
-  it("recovers the full prefix+value run from the handler region", () => {
-    const raw = extractCredential(source, { line: 3, endLine: 6 }, ["github_pat_", "ghs_"]);
-    expect(raw).toBe("github_pat_11ABCDEF_secretbody123");
+  const at = (line: number, col: number, secret_prefix = "github_pat_") => ({
+    location: { line, col, end_line: line, end_col: col },
+    metadata: { secret_prefix },
   });
 
-  it("returns null when no catalog prefix is present in the region", () => {
-    expect(extractCredential(source, { line: 1, endLine: 2 }, ["whsec_"])).toBeNull();
+  it("recovers the full prefix+value run at the finding's position", () => {
+    expect(extractCredential(source, at(4, 18))).toBe("github_pat_11ABCDEF_secretbody123");
+  });
+
+  it("returns null when that kind of secret is not at that position", () => {
+    expect(extractCredential(source, at(4, 17))).toBeNull();
+    expect(extractCredential(source, at(4, 18, "whsec_"))).toBeNull();
+    expect(extractCredential(source, at(99, 1))).toBeNull();
+  });
+
+  it("returns null for a placeholder", () => {
+    expect(extractCredential(`const s = "whsec_test_secret";`, at(1, 12, "whsec_"))).toBeNull();
   });
 });
 

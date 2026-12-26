@@ -79,8 +79,8 @@ function withUnverified(f: Finding): Finding {
 /**
  * Attach the liveness facet to every LEAK finding (only these carry a probeable raw value). Without `verify`, all are
  * `unverified` (SC#2). With `verify`, each api-key-class leak is re-extracted
- * from the user's own source (the finding location spans the handler, and the
- * snippet is redacted — so the raw value is recovered here, in-memory only) and
+ * from the user's own source (the finding points at the literal, but never
+ * carries it — so the raw value is recovered here, in-memory only) and
  * probed CLI→provider; signing-secret-class stays unverified with NO call.
  */
 async function applyLivenessFacet(
@@ -98,16 +98,8 @@ async function applyLivenessFacet(
       out.push(withUnverified(f));
       continue;
     }
-    const prefixes = PROVIDER_CATALOG[f.provider]?.secret_literal_prefix ?? [];
     const source = await readSourceCached(opts.baseDir, f.file_path, fileCache);
-    const raw =
-      source === null
-        ? null
-        : extractCredential(
-            source,
-            { line: f.location.line, endLine: f.location.end_line },
-            prefixes,
-          );
+    const raw = source === null ? null : extractCredential(source, f);
     if (raw === null) {
       out.push(withUnverified(f));
       continue;

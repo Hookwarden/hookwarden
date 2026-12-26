@@ -6,7 +6,7 @@
 
 import type { Finding } from "@hookwarden/engine";
 import type { IgnoreFilter } from "./ignore-file.js";
-import type { InlineSuppressions } from "./inline-comments.js";
+import { type InlineSuppressions, suppressionLines } from "./inline-comments.js";
 import type { BaselineLike } from "./merge.js";
 
 export interface StaleSuppression {
@@ -29,7 +29,9 @@ export function detectStale(
   // Pre-build a set over all findings ONCE in O(F); each entry then checks in O(1).
   const findingsKeyIndex = new Set<string>();
   for (const f of findings) {
-    findingsKeyIndex.add(`${f.file_path}|${f.location.line}|${f.rule_id}`);
+    for (const line of suppressionLines(f)) {
+      findingsKeyIndex.add(`${f.file_path}|${line}|${f.rule_id}`);
+    }
   }
   for (const entry of inline.entries) {
     const matched = entry.rule_ids.some((rid) =>

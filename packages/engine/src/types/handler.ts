@@ -77,6 +77,7 @@ export interface WebhookEvidence {
   readonly provider: string; // resolved against provider catalog; "unknown" if not catalog-attributable
   readonly location: SourceLocation;
   readonly detail: string; // e.g. matched header name, package name, regex pattern label
+  readonly symbol?: string; // secret_literal_match: the constant outside the handler that holds it
 }
 
 export interface ResolvedMiddleware {

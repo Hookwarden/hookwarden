@@ -53,16 +53,14 @@ export function isLeakFinding(f: Finding): boolean {
 
 const SECRET_PREFIXES: ReadonlyArray<string> = [
   ...new Set(Object.values(PROVIDER_CATALOG).flatMap((p) => p.secret_literal_prefix)),
+  // Only in the rule: in the catalog it would also attribute any handler with this key to the provider.
+  "sk-ant-",
 ];
 
 // Identity of a leaked secret: where, which rule, which credential. Held in memory only. The line
 // hash will not do: two different secrets on the same line of code, years apart, share it.
 function leakKey(f: Finding, sourceText: string): string | null {
-  const credential = extractCredential(
-    sourceText,
-    { line: f.location.line, endLine: f.location.end_line },
-    PROVIDER_CATALOG[f.provider]?.secret_literal_prefix ?? [],
-  );
+  const credential = extractCredential(sourceText, f);
   return credential === null ? null : JSON.stringify([f.file_path, f.rule_id, credential]);
 }
 

@@ -49,7 +49,7 @@ import { type LoadRulesOptions, loadRulesFromDir } from "./load-rules.js";
 import type { IgnoreFilter } from "./suppress/ignore-file.js";
 import { loadHookwardenIgnore } from "./suppress/ignore-file.js";
 import type { InlineSuppressions } from "./suppress/inline-comments.js";
-import { extractInlineSuppressions } from "./suppress/inline-comments.js";
+import { extractInlineSuppressions, suppressionLines } from "./suppress/inline-comments.js";
 import { detectStale, type StaleSuppression } from "./suppress/stale.js";
 import { type WalkResult, walkProject } from "./walker/index.js";
 import { discoverN8nInputs } from "./walker/n8n-discovery.js";
@@ -183,8 +183,7 @@ function annotateOne(
 ): { finding: Finding; drift_note: string | null } {
   // 1. Inline match: file + line + rule_id present in perLine map.
   const fileLineMap = inline.perLine.get(f.file_path);
-  const lineSet = fileLineMap?.get(f.location.line);
-  if (lineSet?.has(f.rule_id)) {
+  if (suppressionLines(f).some((line) => fileLineMap?.get(line)?.has(f.rule_id))) {
     return { finding: { ...f, suppressed: { source: "inline" } }, drift_note: null };
   }
   // 2. Ignore match: file_path matches a pattern.
