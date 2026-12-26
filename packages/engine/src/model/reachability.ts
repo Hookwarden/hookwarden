@@ -58,6 +58,7 @@ export function computeReachableSymbols(
   const visited = new Set<string>();
   const out: SymbolEntry[] = [];
   const followed = new Set<string>();
+  const ownBodies: OwnBodies = new Map();
 
   // Index every file's top-level symbols so cross-file traversal can resolve `mod.name` → AST.
   const symbolTables = new Map<string, FileSymbolTable>();
@@ -87,16 +88,25 @@ export function computeReachableSymbols(
 
   // BFS frontier — each entry tracks the file that defined the symbol body so subsequent hops
   // can keep resolving locally or follow imports into other files.
+  const handlerFile = input.handler_file.file_path;
   let frontier: Array<{ readonly entry: SymbolEntry; readonly resolverFile: string }> = out.map(
-    (e) => ({ entry: e, resolverFile: input.handler_file.file_path }),
+    (e) => ({ entry: e, resolverFile: handlerFile }),
   );
+  const resolvedIn = new Map(out.map((e) => [e.qualified_name, handlerFile]));
 
   for (let hop = 2; hop <= input.maxDepth; hop++) {
     if (visited.size >= MAX_VISITED_SYMBOLS) break;
     const next: Array<{ readonly entry: SymbolEntry; readonly resolverFile: string }> = [];
 
     for (const { entry, resolverFile } of frontier) {
-      const expansions = expandFrontierEntry(entry, resolverFile, symbolTables, input, followed);
+      const expansions = expandFrontierEntry(
+        entry,
+        resolverFile,
+        symbolTables,
+        input,
+        followed,
+        ownBodies,
+      );
       for (const exp of expansions) {
         const newEntry: SymbolEntry = {
           qualified_name: exp.qualified_name,
@@ -105,6 +115,7 @@ export function computeReachableSymbols(
           via: exp.via,
         };
         if (record(newEntry)) {
+          resolvedIn.set(exp.qualified_name, exp.nextResolverFile);
           next.push({ entry: newEntry, resolverFile: exp.nextResolverFile });
         }
       }
@@ -113,7 +124,47 @@ export function computeReachableSymbols(
     frontier = next;
   }
 
-  return out.map((s) => (followed.has(s.qualified_name) ? { ...s, followed: true as const } : s));
+  return out.map((s) => ({
+    ...s,
+    ...(followed.has(s.qualified_name) ? { followed: true as const } : {}),
+    ...(cannotVerify(`${resolvedIn.get(s.qualified_name)}|${s.qualified_name}`, ownBodies)
+      ? { cannot_verify: true as const }
+      : {}),
+  }));
+}
+
+// `file|function` → the project functions it calls, or null when it does anything that could be a
+// signature check. Functions the walk never opened are absent.
+type OwnBodies = Map<string, ReadonlyArray<string> | null>;
+
+function cannotVerify(key: string, bodies: OwnBodies, seen = new Set<string>()): boolean {
+  if (seen.has(key)) return true; // recursion adds nothing new
+  seen.add(key);
+  return bodies.get(key)?.every((inner) => cannotVerify(inner, bodies, seen)) ?? false;
+}
+
+// Calls that read, parse or print. Everything else may check a signature.
+const HARMLESS_CALL =
+  /^(?:JSON\.(?:parse|stringify)|console\.\w+|Buffer\.from|String|Number|Boolean|(?:req|request)\.(?:json|text|arrayBuffer|get|header|headers\.get)|.+\.(?:toString|trim))$/;
+const HARMLESS_NEW = /^(?:\w*Error|Date|TextDecoder|URL)$/;
+
+function ownCalls(body: unknown, file: ParsedFile): ReadonlyArray<string> | null {
+  if (file.dialect !== "babel") return null;
+  let harmless = true;
+  const calls: string[] = [];
+  walkBabelAst(body as Node, (node) => {
+    // A comparison may be a check against a shared token.
+    if (node.type === "BinaryExpression" && /^[!=]==?$/.test(node.operator)) harmless = false;
+    if (node.type === "TaggedTemplateExpression") harmless = false;
+    if (node.type === "NewExpression" && !HARMLESS_NEW.test(qnameBabel(node.callee) ?? "")) {
+      harmless = false;
+    }
+    if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") return;
+    const name = qnameBabel(node.callee);
+    if (name === null) harmless = false;
+    else if (!HARMLESS_CALL.test(name)) calls.push(`${file.file_path}|${name}`);
+  });
+  return harmless ? calls : null;
 }
 
 interface FrontierExpansion {
@@ -130,7 +181,9 @@ function expandFrontierEntry(
   symbolTables: Map<string, FileSymbolTable>,
   input: ComputeReachabilityInput,
   followed: Set<string>,
+  ownBodies: OwnBodies,
 ): ReadonlyArray<FrontierExpansion> {
+  const key = `${resolverFile}|${entry.qualified_name}`;
   // Branch A — imported symbol → walk into target module's matching top-level symbol body.
   if (entry.import_source !== null) {
     const targetFile = resolveModuleToFile(entry.import_source, resolverFile, input.all_files);
@@ -146,6 +199,7 @@ function expandFrontierEntry(
     const symbolBody = findExportedBody(entry.qualified_name, resolverImports, targetTable);
     if (!symbolBody) return [];
     followed.add(entry.qualified_name);
+    ownBodies.set(key, ownCalls(symbolBody, targetFile));
     return collectCalls(symbolBody, targetFile.dialect).map((inner) => ({
       qualified_name: inner,
       import_source: resolveImportSource(inner, targetFile.imports),
@@ -158,6 +212,7 @@ function expandFrontierEntry(
   if (!resolverTable) return [];
   const localBody = resolverTable.symbols.get(entry.qualified_name);
   if (!localBody) return [];
+  ownBodies.set(key, ownCalls(localBody, resolverTable.file));
   return collectCalls(localBody, resolverTable.file.dialect).map((inner) => ({
     qualified_name: inner,
     import_source: resolveImportSource(inner, resolverTable.file.imports),

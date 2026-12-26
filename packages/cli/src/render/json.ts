@@ -11,6 +11,7 @@ import type {
   WebhookHandler,
 } from "@hookwarden/engine";
 import type { StaleSuppression } from "../suppress/stale.js";
+import { handlersToReview } from "./review.js";
 
 export interface RenderJsonInputs {
   readonly scanResult: ScanResult;
@@ -157,6 +158,12 @@ export function renderJson(inputs: RenderJsonInputs): string {
     scan: {
       scanned_at: meta.scanned_at,
       findings: findingsPayload,
+      handlers_to_review: handlersToReview(scanResult).map((h) => ({
+        file_path: h.file_path,
+        location: { line: h.location.line, col: h.location.col },
+        provider: h.provider,
+        route_pattern: h.route_pattern,
+      })),
       inventory: scanResult.inventory.map(toHandlerPayload),
       counts: { active: counts.active, suppressed: counts.suppressed },
       parse_errors_count: meta.parse_errors_count,

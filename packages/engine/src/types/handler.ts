@@ -101,6 +101,9 @@ export interface ReachableSymbol {
   readonly hops: number; // 0 = direct call in handler; <= config.reachability_max_depth
   readonly via: string; // descriptive trace summary
   readonly followed?: true; // imported, and its body was found in the scanned files and walked
+  // The project's own function, and it cannot check a signature: every call below it was read, and
+  // none of them can. Its name (`verify`) is then no evidence of a check. Absent when in doubt.
+  readonly cannot_verify?: true;
 }
 
 // D-36 contract — every field used by Phase 3 CLI inventory + Phase 8 SaaS Inventory dashboard.

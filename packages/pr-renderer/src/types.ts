@@ -27,3 +27,11 @@ export interface ScanFinding {
   readonly redacted_snippet: string | null;
   readonly suppressed: { readonly source: "inline" | "ignore" | "baseline" } | null;
 }
+
+// A webhook handler without a verdict: `scan.handlers_to_review` in the JSON envelope.
+export interface HandlerToReview {
+  readonly file_path: string;
+  readonly location: ScanFindingLocation;
+  readonly provider: string;
+  readonly route_pattern: string | null;
+}

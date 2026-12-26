@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   setFailed: vi.fn(),
   warning: vi.fn(),
   info: vi.fn(),
+  notice: vi.fn(),
   getInput: vi.fn(),
   listComments: vi.fn(),
   createComment: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@actions/core", () => ({
   setFailed: mocks.setFailed,
   warning: mocks.warning,
   info: mocks.info,
+  notice: mocks.notice,
 }));
 
 vi.mock("@actions/github", () => ({
@@ -249,6 +251,33 @@ describe("ACTION-02 PR comment behavior", () => {
     expect(mocks.updateComment).toHaveBeenCalledWith(
       expect.objectContaining({ comment_id: 999, body: CLEAN_BODY }),
     );
+  });
+});
+
+describe("handlers without a verdict", () => {
+  it("are named in the log and in the updated comment, and do not fail the check", async () => {
+    prContext();
+    const handler = {
+      file_path: "src/hook.js",
+      location: { line: 3, col: 1 },
+      provider: "multiple",
+      route_pattern: "/webhooks/stripe",
+    };
+    const head = { ...sampleScan, scan: { ...sampleScan.scan, handlers_to_review: [handler] } };
+    setExecToReturnEnvelope([sampleScan, head]);
+    mocks.listComments.mockResolvedValue({
+      data: [{ id: 999, body: STICKY_MARKER, user: { login: "github-actions[bot]" } }],
+    });
+
+    const { run } = await import("../src/index.js");
+    await run();
+
+    expect(mocks.notice).toHaveBeenCalledWith(expect.stringContaining("src/hook.js:3"));
+    const body = mocks.updateComment.mock.calls[0]?.[0].body as string;
+    expect(body).toContain("1 webhook handler(s) need a manual look");
+    expect(body).toContain("`src/hook.js:3`");
+    expect(body).not.toContain("✅");
+    expect(mocks.setFailed).not.toHaveBeenCalled();
   });
 });
 

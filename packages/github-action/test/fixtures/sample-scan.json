@@ -10,6 +10,7 @@
   },
   "scan": {
     "scanned_at": "2026-05-15T12:00:00.000Z",
+    "handlers_to_review": [],
     "findings": [
       {
         "finding_id": "stripe/missing-signature-verification@a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",

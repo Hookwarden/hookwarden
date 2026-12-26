@@ -259,6 +259,17 @@ No findings.
 Scanned in 22 ms · 1 / 1 candidates parsed (100.0% coverage)
 ```
 
+**A handler hookwarden cannot judge — named, never passed over in silence (exit code unchanged):**
+
+```
+$ hookwarden scan ./your-app
+No findings, but 1 webhook handler needs a manual look: hookwarden could not tell whether the signature is checked.
+  ?  app.js:3  /webhooks/stripe  provider unclear
+────────────
+1 webhook handler across 1 file
+Scanned in 22 ms · 2 / 2 candidates parsed (100.0% coverage)
+```
+
 **Scan with the canonical Express middleware-ordering bug — exits 1:**
 
 ```
@@ -367,6 +378,7 @@ The `state` column (right of the rule id) is the architectural three-state verdi
         "suppressed": null
       }
     ],
+    "handlers_to_review": [],
     "scanned_at": "2026-05-05T18:31:33.653Z",
     "parsed_files_count": 1,
     "parse_candidates_count": 1
@@ -374,6 +386,8 @@ The `state` column (right of the rule id) is the architectural three-state verdi
   "suppressions": { "applied": [], "stale": [] }
 }
 ```
+
+`handlers_to_review` names the webhook handlers without a verdict (`file_path`, `location`, `provider`, `route_pattern`). In SARIF they are `toolExecutionNotifications` of level `note`, so they open no alert.
 
 Sorted keys, schema-versioned, byte-stable across runs (modulo `scanned_at`). SARIF output round-trips through GitHub Code Scanning and deduplicates via `partialFingerprints` on re-upload.
 

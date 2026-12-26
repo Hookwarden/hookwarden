@@ -31,12 +31,21 @@ export async function run(): Promise<void> {
     core.setOutput("findings-by-severity", JSON.stringify(result.bySeverity));
     core.setOutput("sarif-path", result.sarifPath);
 
+    // A clean run posts no comment, so say it here too. An annotation never fails the check.
+    if (result.handlersToReview.length > 0) {
+      const places = result.handlersToReview.map((h) => `${h.file_path}:${h.location.line}`);
+      core.notice(
+        `hookwarden could not tell whether these webhook handlers check the signature: ${places.join(", ")}`,
+      );
+    }
+
     // Plan 03 — sticky PR comment (skip on non-PR or fork events)
     if (result.eventName === "pull_request" && !result.isFork) {
       try {
         const commentMod = await import("./comment.js");
         await commentMod.postOrUpdateStickyComment({
           newFindings: result.newFindings,
+          handlersToReview: result.handlersToReview,
           findingsCount: result.findingsCount,
           isFork: result.isFork,
           eventName: result.eventName,

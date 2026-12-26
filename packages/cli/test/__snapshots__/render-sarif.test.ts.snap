@@ -48,6 +48,12 @@ exports[`renderSarif > snapshot — canonical mixed scan with active + suppresse
           ]
         }
       },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": []
+        }
+      ],
       "results": [
         {
           "ruleId": "stripe/missing-verification",

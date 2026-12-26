@@ -8,9 +8,9 @@
 // finding shape). They're re-exported here so existing imports under
 // "./types.js" keep working without touching every consumer file.
 
-import type { ScanFinding, ScanFindingLocation } from "@hookwarden/pr-renderer";
+import type { HandlerToReview, ScanFinding, ScanFindingLocation } from "@hookwarden/pr-renderer";
 
-export type { ScanFinding, ScanFindingLocation };
+export type { HandlerToReview, ScanFinding, ScanFindingLocation };
 
 export interface ActionInputs {
   readonly failOn: string;
@@ -33,6 +33,7 @@ export interface ScanJsonEnvelope {
   readonly scan: {
     readonly scanned_at: string;
     readonly findings: ReadonlyArray<ScanFinding>;
+    readonly handlers_to_review: ReadonlyArray<HandlerToReview>;
     readonly counts: {
       readonly active: SeverityCounts;
       readonly suppressed: SeverityCounts;
@@ -50,6 +51,7 @@ export interface ActionScanOutput {
   readonly bySeverity: SeverityCounts;
   readonly sarifPath: string;
   readonly newFindings: ReadonlyArray<ScanFinding>;
+  readonly handlersToReview: ReadonlyArray<HandlerToReview>; // on a PR: in the changed files
   readonly failed: boolean;
   readonly cliExitCode: number;
   readonly eventName: string;

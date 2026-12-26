@@ -80,7 +80,7 @@ Two channels work together:
 1. **Code Scanning** provides the inline annotations on PR-touched lines — severity badge, rule popup, and fix suggestion. Filter by "New alerts" in the Code Scanning tab.
 2. **The Action's sticky PR comment** posts ONE summary per PR with severity-grouped totals + a top-5 findings table + a link to Code Scanning.
 
-The sticky comment is updated in place on re-runs. On a clean run with no new findings, no comment is posted; if a prior comment from an earlier run exists, it is updated to `✅ hookwarden: no new findings`.
+The sticky comment is updated in place on re-runs. On a clean run with no new findings, no comment is posted; if a prior comment from an earlier run exists, it is updated to `✅ hookwarden: no new findings`. Webhook handlers hookwarden could not judge are named in the workflow annotations, and in the comment when there is one. They never fail the check.
 
 ## Versioning
 

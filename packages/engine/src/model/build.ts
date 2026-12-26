@@ -429,6 +429,7 @@ function collectSdkVerifyCallEvidence(
   reachableSymbols: ReadonlyArray<{
     readonly qualified_name: string;
     readonly import_source: string | null;
+    readonly cannot_verify?: true;
   }>,
   ruleSet: RuleSet,
 ): ReadonlyArray<WebhookEvidence> {
@@ -437,6 +438,7 @@ function collectSdkVerifyCallEvidence(
     for (const verifyCall of entry.sdk_verify_calls) {
       const matched = reachableSymbols.some(
         (s) =>
+          s.cannot_verify !== true &&
           (s.qualified_name === verifyCall || s.qualified_name.endsWith(`.${verifyCall}`)) &&
           !isForeignBareCall(s, entry.sdk_packages),
       );

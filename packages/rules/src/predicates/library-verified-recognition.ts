@@ -31,6 +31,7 @@ export function createLibraryVerifiedPredicate(
     // Path A — reachable_symbols (JS/Python; populated by engine reachability D-34).
     const reachable = handler.reachable_symbols;
     for (const sym of reachable) {
+      if (sym.cannot_verify === true) continue;
       for (const call of sdkVerifyCalls) {
         if (sym.qualified_name === call || sym.qualified_name.endsWith(`.${call}`)) {
           return "verified";

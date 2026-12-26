@@ -5,7 +5,7 @@
 // D-82: top-5 findings table sorted by severity desc → file_path → line.
 // D-83: callers handle silent-on-clean dispatch; this module does not post.
 
-import type { ScanFinding } from "./types.js";
+import type { HandlerToReview, ScanFinding } from "./types.js";
 
 export const STICKY_MARKER = "<!-- hookwarden:pr-summary -->";
 
@@ -19,6 +19,7 @@ interface RenderInput {
   readonly newFindings: ReadonlyArray<ScanFinding>;
   readonly findingsCount: number;
   readonly codeScanningUrl: string;
+  readonly handlersToReview?: ReadonlyArray<HandlerToReview>;
 }
 
 const SEVERITY_RANK: Record<ScanFinding["severity"], number> = {
@@ -91,6 +92,26 @@ function tableRow(f: ScanFinding): string {
   return `| ${[f.severity, location, `\`${f.rule_id}\``, fixHintFor(f)].map(cell).join(" | ")} |`;
 }
 
+function reviewLines(handlers: ReadonlyArray<HandlerToReview>): string[] {
+  if (handlers.length === 0) return [];
+  const top = handlers.slice(0, 5).map((h) => `- \`${h.file_path}:${h.location.line}\``);
+  if (handlers.length > top.length) top.push(`- and ${handlers.length - top.length} more`);
+  return [
+    "",
+    `**${handlers.length} webhook handler(s) need a manual look:** hookwarden could not tell whether the signature is checked.`,
+    "",
+    ...top,
+  ];
+}
+
+/** The body for a run without new findings. */
+export function renderCleanBody(handlersToReview: ReadonlyArray<HandlerToReview>): string {
+  if (handlersToReview.length === 0) return CLEAN_BODY;
+  return [STICKY_MARKER, "hookwarden: no new findings", ...reviewLines(handlersToReview)].join(
+    "\n",
+  );
+}
+
 export function renderSummaryBody(input: RenderInput): string {
   const { newFindings, findingsCount, codeScanningUrl } = input;
   const sorted = [...newFindings].sort(compareFindings);
@@ -115,6 +136,8 @@ export function renderSummaryBody(input: RenderInput): string {
       `_…see Code Scanning for ${overflow} more finding(s) → [view all](${codeScanningUrl})._`,
     );
   }
+
+  lines.push(...reviewLines(input.handlersToReview ?? []));
 
   lines.push("");
   lines.push(

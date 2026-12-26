@@ -113,6 +113,7 @@ export function reachesSdkVerifyCall(
   if (sdkVerifyCalls.length === 0) return false;
   const packagesSet = sdkPackages.length > 0 ? new Set(sdkPackages) : null;
   for (const sym of symbols) {
+    if (sym.cannot_verify === true) continue;
     if (packagesSet !== null && sym.import_source !== null && !packagesSet.has(sym.import_source)) {
       continue;
     }

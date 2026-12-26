@@ -3,6 +3,7 @@
 
 import type { Finding, RuleDefinition, RuleSet, ScanResult, Severity } from "@hookwarden/engine";
 import type { StaleSuppression } from "../suppress/stale.js";
+import { handlersToReview, REVIEW_REASON } from "./review.js";
 
 export const SARIF_LEVEL_BY_SEVERITY: Readonly<Record<Severity, "error" | "warning" | "note">> = {
   critical: "error",
@@ -71,19 +72,21 @@ function suppressionEntry(s: NonNullable<Finding["suppressed"]>): {
   return { kind, justification: parts.join(" ") };
 }
 
+function fileLocation(at: Pick<Finding, "file_path" | "location">): Record<string, unknown> {
+  return {
+    physicalLocation: {
+      artifactLocation: { uri: at.file_path, uriBaseId: "%SRCROOT%" },
+      region: { startLine: at.location.line, startColumn: at.location.col },
+    },
+  };
+}
+
 function findingToResult(f: Finding): Record<string, unknown> {
   const result: Record<string, unknown> = {
     ruleId: f.rule_id,
     level: SARIF_LEVEL_BY_SEVERITY[f.severity],
     message: { text: f.message },
-    locations: [
-      {
-        physicalLocation: {
-          artifactLocation: { uri: f.file_path, uriBaseId: "%SRCROOT%" },
-          region: { startLine: f.location.line, startColumn: f.location.col },
-        },
-      },
-    ],
+    locations: [fileLocation(f)],
     partialFingerprints: { primaryLocationLineHash: f.primary_location_line_hash },
     properties: {
       "hookwarden-state": f.state,
@@ -118,6 +121,19 @@ export function renderSarif(inputs: RenderSarifInputs): string {
     runs: [
       {
         tool: { driver },
+        // Not results: those would open an alert for something that is not a finding.
+        invocations: [
+          {
+            executionSuccessful: true,
+            toolExecutionNotifications: handlersToReview(scanResult).map((h) => ({
+              level: "note",
+              message: {
+                text: `Webhook handler ${h.route_pattern ?? ""} needs a manual look: ${REVIEW_REASON}.`,
+              },
+              locations: [fileLocation(h)],
+            })),
+          },
+        ],
         results: sortedFindings.map(findingToResult),
       },
     ],
