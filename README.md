@@ -115,7 +115,7 @@ hookwarden --version   # check what you have
 | **npx** (no install) | `npx hookwarden@latest scan .` — `@latest` bypasses the npx cache |
 | **direct binary** | re-download from [Releases](https://github.com/Hookwarden/hookwarden/releases/latest) |
 
-Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.13.0` everywhere). Pin in CI with `npx hookwarden@0.13.0 scan .` if you want byte-stable verdicts across runs.
+Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.14.0` everywhere). Pin in CI with `npx hookwarden@0.14.0 scan .` if you want byte-stable verdicts across runs.
 
 ---
 

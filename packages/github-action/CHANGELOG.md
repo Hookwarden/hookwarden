@@ -1,5 +1,25 @@
 # @hookwarden/github-action
 
+## 0.14.0
+
+### Patch Changes
+
+- 71bc67b: Security: `--diff-base=--output=FILE` made git write that file. A comparison base (from the flag, the config file or a CI variable) is now turned into a commit ID first, and anything that is not a commit or branch is refused with a clear message. The GitHub Action refuses branch names that start with `-`.
+- d605683: `scan` no longer says "No findings." about a webhook handler it could not judge:
+  
+  - A project's own helper called `verify` (or `verifyWebhookSignature`, `validate`, …) counted as the verify call of every provider that has one by that name. The handler then had several providers, so no provider's rules ran. The name is now ignored when hookwarden read the helper and everything it calls, and nothing there can check a signature. A `verify()` that only parses the body is reported as critical, in the same file or another one.
+  - When that cannot be decided, `scan` names the handler: in the text output, as `scan.handlers_to_review` in the JSON, as a `note` notification in SARIF, and in the GitHub Action's annotations and PR comment. The exit code does not change. Routes without any sign of a webhook provider are not listed.
+- c43515f: The table in the pull request comment stays whole when a rule message or a file name contains a line break or a `|`. The Fix column shows the advice itself, up to the end of the sentence, instead of the start of the problem description cut at the first full stop.
+- Updated dependencies [f3d9ecc]
+- Updated dependencies [8cf4a7b]
+- Updated dependencies [330ac1c]
+- Updated dependencies [19df53b]
+- Updated dependencies [71bc67b]
+- Updated dependencies [d605683]
+- Updated dependencies [0592366]
+- Updated dependencies [330dde1]
+  - hookwarden@0.14.0
+
 ## 0.13.0
 
 ### Patch Changes

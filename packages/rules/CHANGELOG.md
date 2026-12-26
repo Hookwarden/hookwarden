@@ -1,5 +1,30 @@
 # @hookwarden/rules
 
+## 0.14.0
+
+### Patch Changes
+
+- f3d9ecc: Signature checks in CommonJS helper files are followed. `const { verify } = require("./x")`, `require("./x").verify`, `v.verify(...)`, `module.exports = fn`, `module.exports = { verify }` and `exports.verify = ...` used to be reported as a missing check (critical).
+  
+  The opposite is fixed too: a helper that was read completely and does not check anything is now reported as not verified. Before, handing it the request was enough for "manual review", and a function that only shared its name with the check could count as one.
+- 330ac1c: `fix --write` no longer breaks a working handler:
+  
+  - JS/TS: the rewrite calls Node's crypto by the name your file has for it, and adds the right one when there is none: `require` in a CommonJS file, `import` in an ES module. Before, a file with `const { createHmac } = require("crypto")` was given `crypto.timingSafeEqual`, which there is the web `crypto` without that function, so every request failed. If an earlier version rewrote such a file, add `const crypto = require("node:crypto")` to it.
+  - A missing signature, or one of another length, stays a refusal. The bare `timingSafeEqual`, `hmac.compare_digest` and `hash_equals` calls threw an exception instead, in JS/TS, Python and PHP.
+  - Python: `from hmac import new` gets the missing `import hmac`, below the docstring and any `from __future__` import. Go: an alias of `crypto/hmac` is used, and `bytes` is removed when nothing uses it any more.
+  - Findings without a safe rewrite are now listed, in the text output and as `not_rewritten` in the JSON, instead of being left out silently.
+- d605683: `scan` no longer says "No findings." about a webhook handler it could not judge:
+  
+  - A project's own helper called `verify` (or `verifyWebhookSignature`, `validate`, …) counted as the verify call of every provider that has one by that name. The handler then had several providers, so no provider's rules ran. The name is now ignored when hookwarden read the helper and everything it calls, and nothing there can check a signature. A `verify()` that only parses the body is reported as critical, in the same file or another one.
+  - When that cannot be decided, `scan` names the handler: in the text output, as `scan.handlers_to_review` in the JSON, as a `note` notification in SARIF, and in the GitHub Action's annotations and PR comment. The exit code does not change. Routes without any sign of a webhook provider are not listed.
+- Updated dependencies [f3d9ecc]
+- Updated dependencies [330ac1c]
+- Updated dependencies [19df53b]
+- Updated dependencies [d605683]
+- Updated dependencies [330dde1]
+  - @hookwarden/engine@0.14.0
+  - @hookwarden/fix@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

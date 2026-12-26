@@ -708,6 +708,8 @@ pre-commit hook · Homebrew tap · Scoop/WinGet manifests · standalone binaries
 
 **✅ v0.13 — Local UI and rule check.** `hookwarden ui` and an HTML report; rules checked against each provider's docs.
 
+**✅ v0.14 — Fewer missed secrets, fewer false alarms.** Secrets in constants are found, CommonJS helpers are followed, `scan --history` works from the command line, `fix --write` keeps a working handler working and re-scans before it replaces a file, and `scan` names the handlers it cannot judge.
+
 ---
 
 ## 🤝 Contributing
