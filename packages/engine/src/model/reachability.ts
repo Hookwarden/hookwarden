@@ -8,7 +8,8 @@
 //   - maxDepth (caller-supplied via config.reachability_max_depth; default 4)
 //   - MAX_VISITED_SYMBOLS = 1000 per handler (DoS defense — threat-model T-02-06b-04)
 
-import type { Expression, File, Node } from "@babel/types";
+import type { Expression, File, Node, ObjectExpression } from "@babel/types";
+import { requiredModule } from "../parsers/babel.js";
 import { walkBabelAst } from "../parsers/walk.js";
 import type { ReachableSymbol } from "../types/handler.js";
 import type { ImportEdge, ParsedFile } from "../types/project-model.js";
@@ -46,6 +47,9 @@ interface SymbolEntry {
 interface FileSymbolTable {
   readonly file: ParsedFile;
   readonly symbols: Map<string, unknown>;
+  // What importers see: export name → function body. "default" is `export default` / `module.exports`.
+  // Only for exports that `symbols` cannot answer by name.
+  readonly exports: Map<string, unknown>;
 }
 
 export function computeReachableSymbols(
@@ -53,12 +57,14 @@ export function computeReachableSymbols(
 ): ReadonlyArray<ReachableSymbol> {
   const visited = new Set<string>();
   const out: SymbolEntry[] = [];
+  const followed = new Set<string>();
 
   // Index every file's top-level symbols so cross-file traversal can resolve `mod.name` → AST.
   const symbolTables = new Map<string, FileSymbolTable>();
   for (const f of input.all_files) {
     if (f.parse_error !== null || f.raw_ast === null) continue;
-    symbolTables.set(f.file_path, { file: f, symbols: buildSymbolTable(f) });
+    const symbols = buildSymbolTable(f);
+    symbolTables.set(f.file_path, { file: f, symbols, exports: buildExportTable(f, symbols) });
   }
 
   const record = (entry: SymbolEntry): boolean => {
@@ -90,7 +96,7 @@ export function computeReachableSymbols(
     const next: Array<{ readonly entry: SymbolEntry; readonly resolverFile: string }> = [];
 
     for (const { entry, resolverFile } of frontier) {
-      const expansions = expandFrontierEntry(entry, resolverFile, symbolTables, input);
+      const expansions = expandFrontierEntry(entry, resolverFile, symbolTables, input, followed);
       for (const exp of expansions) {
         const newEntry: SymbolEntry = {
           qualified_name: exp.qualified_name,
@@ -107,7 +113,7 @@ export function computeReachableSymbols(
     frontier = next;
   }
 
-  return out as ReadonlyArray<ReachableSymbol>;
+  return out.map((s) => (followed.has(s.qualified_name) ? { ...s, followed: true as const } : s));
 }
 
 interface FrontierExpansion {
@@ -123,6 +129,7 @@ function expandFrontierEntry(
   resolverFile: string,
   symbolTables: Map<string, FileSymbolTable>,
   input: ComputeReachabilityInput,
+  followed: Set<string>,
 ): ReadonlyArray<FrontierExpansion> {
   // Branch A — imported symbol → walk into target module's matching top-level symbol body.
   if (entry.import_source !== null) {
@@ -136,10 +143,9 @@ function expandFrontierEntry(
       resolverFile === input.handler_file.file_path
         ? input.imports
         : (symbolTables.get(resolverFile)?.file.imports ?? []);
-    const exportedName = findExportedName(entry.qualified_name, resolverImports);
-    if (!exportedName) return [];
-    const symbolBody = targetTable.symbols.get(exportedName);
+    const symbolBody = findExportedBody(entry.qualified_name, resolverImports, targetTable);
     if (!symbolBody) return [];
+    followed.add(entry.qualified_name);
     return collectCalls(symbolBody, targetFile.dialect).map((inner) => ({
       qualified_name: inner,
       import_source: resolveImportSource(inner, targetFile.imports),
@@ -200,6 +206,67 @@ function buildSymbolTable(file: ParsedFile): Map<string, unknown> {
     }
   }
   return out;
+}
+
+// Index what a JS/TS file exports, for the names a plain symbol lookup cannot answer: anonymous and
+// renamed default exports, and every CommonJS form (`module.exports = fn`, `module.exports = { a }`,
+// `exports.a = fn`). Runs after the symbol table, because exports may come before the functions.
+function buildExportTable(
+  file: ParsedFile,
+  symbols: ReadonlyMap<string, unknown>,
+): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (file.dialect !== "babel") return out;
+  const body = (file.raw_ast as File).program.body;
+  const objects = new Map<string, ObjectExpression>();
+  for (const stmt of body) {
+    if (stmt.type !== "VariableDeclaration") continue;
+    for (const d of stmt.declarations) {
+      if (d.id.type === "Identifier" && d.init?.type === "ObjectExpression") {
+        objects.set(d.id.name, d.init);
+      }
+    }
+  }
+  const set = (name: string, value: Node): void => {
+    const fn =
+      value.type === "Identifier" ? symbols.get(value.name) : isFunctionNode(value) ? value : null;
+    if (fn) out.set(name, fn);
+  };
+  const setDefault = (value: Node): void => {
+    set("default", value);
+    const object = value.type === "Identifier" ? objects.get(value.name) : value;
+    if (object?.type !== "ObjectExpression") return;
+    for (const prop of object.properties) {
+      if (prop.type === "SpreadElement" || prop.key.type !== "Identifier" || prop.computed)
+        continue;
+      set(prop.key.name, prop.type === "ObjectMethod" ? prop : prop.value);
+    }
+  };
+  for (const stmt of body) {
+    if (stmt.type === "ExportDefaultDeclaration") setDefault(stmt.declaration);
+    if (stmt.type !== "ExpressionStatement") continue;
+    const targets: string[] = [];
+    let value: Node = stmt.expression;
+    while (value.type === "AssignmentExpression" && value.operator === "=") {
+      targets.push(qnameBabel(value.left) ?? "");
+      value = value.right;
+    }
+    for (const target of targets) {
+      if (target === "module.exports") setDefault(value);
+      const named = /^(?:module\.)?exports\.([^.]+)$/.exec(target)?.[1];
+      if (named !== undefined) set(named, value);
+    }
+  }
+  return out;
+}
+
+function isFunctionNode(node: Node): boolean {
+  return (
+    node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "ObjectMethod"
+  );
 }
 
 function collectTopLevelSymbols(stmt: Node, out: Map<string, unknown>): void {
@@ -264,8 +331,10 @@ function collectCallsBabel(root: Node): ReadonlyArray<string> {
 function qnameBabel(node: Expression | Node): string | null {
   if (node.type === "Identifier") return node.name;
   if (node.type === "MemberExpression") {
-    const obj = qnameBabel(node.object);
     const prop = node.property;
+    // `require('./x').verify(…)` is a call to `verify`; the parser records the matching import edge.
+    if (requiredModule(node.object) !== null && prop.type === "Identifier") return prop.name;
+    const obj = qnameBabel(node.object);
     if (!obj) return null;
     if (prop.type === "Identifier") return `${obj}.${prop.name}`;
   }
@@ -324,20 +393,28 @@ function resolveImportSource(
   return null;
 }
 
-function findExportedName(
+// The function an imported call runs. The local name is mapped back to its source-side export (`cd` →
+// `compare_digest` when imported via `from hmac import compare_digest as cd`).
+function findExportedBody(
   qualifiedName: string,
   imports: ReadonlyArray<ImportEdge>,
-): string | null {
-  // Map local name back to its source-side export name (e.g. `cd` → `compare_digest`
-  // when imported via `from hmac import compare_digest as cd`).
-  const root = qualifiedName.split(".")[0];
-  if (!root) return null;
+  target: FileSymbolTable,
+): unknown {
+  const [root, member, ...rest] = qualifiedName.split(".");
+  if (!root) return undefined;
+  const lookup = (name: string): unknown => target.exports.get(name) ?? target.symbols.get(name);
   for (const edge of imports) {
     for (const name of edge.imported_names) {
-      if (name.local === root) return name.source === "default" ? root : name.source;
+      if (name.local !== root) continue;
+      if (name.source !== "default" && name.source !== "*") return lookup(name.source);
+      // The local name stands for the whole module: `v.verify()` runs its export `verify`, `v()` its
+      // default. The last fallback covers a wrapped default (`module.exports = wrap(verify)`), which
+      // is only findable by a matching name.
+      if (member !== undefined) return rest.length === 0 ? lookup(member) : undefined;
+      return target.exports.get("default") ?? target.symbols.get(root);
     }
   }
-  return null;
+  return undefined;
 }
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"];

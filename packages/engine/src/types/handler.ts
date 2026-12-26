@@ -99,6 +99,7 @@ export interface ReachableSymbol {
   readonly import_source: string | null; // e.g. "stripe"
   readonly hops: number; // 0 = direct call in handler; <= config.reachability_max_depth
   readonly via: string; // descriptive trace summary
+  readonly followed?: true; // imported, and its body was found in the scanned files and walked
 }
 
 // D-36 contract — every field used by Phase 3 CLI inventory + Phase 8 SaaS Inventory dashboard.
