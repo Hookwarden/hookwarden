@@ -4,16 +4,17 @@
 //
 // Safety claim (D-11):
 //   1. Local — single contiguous byte range within one expression: YES
-//   2. Semantic-preserving for non-pathological inputs: YES (timingSafeEqual returns
-//      boolean like ===; both operands are wrapped in Buffer.from for type compatibility)
+//   2. Semantic-preserving for non-pathological inputs: YES. timingSafeEqual throws on different
+//      lengths and Buffer.from(undefined) throws, where `===` was just false, so the rewrite goes
+//      through String() and compares the lengths first. Each operand is still evaluated once
+//      (`hmac.digest("hex")` throws the second time).
 //   3. Strengthens security: YES (constant-time comparison closes the timing channel)
-//   4. No new imports needed: NO — emits importsToAdd=[{specifier:"node:crypto",
-//      default_name:"crypto"}] when crypto is not already imported
-//   5. No type errors: YES (timingSafeEqual signature accepts Buffer; Buffer.from(string)
-//      inferred; runtime accepts both strings and existing Buffers)
+//   4. No new imports needed: NO — calls Node's crypto by the name the file has for it, or adds one.
+//      Never relies on the global `crypto`: that is the web one, without timingSafeEqual.
+//   5. No type errors: YES (String() accepts any operand; the parameters are inferred)
 
 import type { Finding, ParsedFile } from "@hookwarden/engine";
-import type { FixEdit } from "@hookwarden/fix";
+import { type FixEdit, jsModuleKind } from "@hookwarden/fix";
 
 interface BabelNodeLike {
   readonly type: string;
@@ -69,10 +70,16 @@ export function typescriptReplaceBinaryEquality(
   const before = source.slice(node.start, node.end);
   const leftSrc = source.slice(node.left.start, node.left.end);
   const rightSrc = source.slice(node.right.start, node.right.end);
-  const after = `crypto.timingSafeEqual(Buffer.from(${leftSrc}), Buffer.from(${rightSrc}))`;
-  const importsToAdd = hasCryptoImport(parsedFile)
-    ? undefined
-    : ([{ specifier: "node:crypto", default_name: "crypto" }] as const);
+  const names = collectNames(parsedFile.raw_ast);
+  let callee = existingTimingSafeEqual(parsedFile.raw_ast, names);
+  let importsToAdd: FixEdit["importsToAdd"];
+  if (callee === null) {
+    const name = ["crypto", "nodeCrypto"].find((n) => !names.used.has(n));
+    if (name === undefined || jsModuleKind(parsedFile) === null) return null;
+    callee = `${name}.timingSafeEqual`;
+    importsToAdd = [{ specifier: "node:crypto", default_name: name }];
+  }
+  const after = `((a, b) => a.length === b.length && ${callee}(a, b))(Buffer.from(String(${leftSrc})), Buffer.from(String(${rightSrc})))`;
   return {
     ruleId: finding.rule_id,
     routineId: ROUTINE_ID,
@@ -94,11 +101,100 @@ export function typescriptReplaceBinaryEquality(
   };
 }
 
-function hasCryptoImport(parsedFile: ParsedFile): boolean {
-  for (const edge of parsedFile.imports) {
-    if (edge.to_module === "crypto" || edge.to_module === "node:crypto") return true;
+interface Names {
+  readonly used: ReadonlySet<string>; // every identifier in the file
+  readonly declared: ReadonlyMap<string, number>; // how many times a name is declared, in any scope
+}
+
+type AnyNode = { readonly type: string } & Readonly<Record<string, unknown>>;
+
+function isNode(value: unknown): value is AnyNode {
+  return typeof (value as { type?: unknown } | null | undefined)?.type === "string";
+}
+
+function childNodes(node: AnyNode): AnyNode[] {
+  return Object.entries(node)
+    .filter(([key]) => !/^(?:loc|extra|errors|tokens|.*[cC]omments)$/.test(key))
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter(isNode);
+}
+
+function collectNames(root: unknown): Names {
+  const used = new Set<string>();
+  const declared = new Map<string, number>();
+  const declare = (target: unknown): void => {
+    if (!isNode(target)) return;
+    if (target.type === "Identifier") {
+      const name = target["name"] as string;
+      declared.set(name, (declared.get(name) ?? 0) + 1);
+    } else if (target.type === "ObjectProperty") declare(target["value"]);
+    else if (target.type === "AssignmentPattern") declare(target["left"]);
+    else if (target.type === "TSParameterProperty") declare(target["parameter"]);
+    else if (/^(?:ObjectPattern|ArrayPattern|RestElement)$/.test(target.type)) {
+      for (const child of childNodes(target)) declare(child);
+    }
+  };
+  const stack = isNode(root) ? [root] : [];
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    if (node.type === "Identifier") used.add(node["name"] as string);
+    if (
+      /^(?:VariableDeclarator|(?:Function|Class|TS\w+)(?:Declaration|Expression))$/.test(node.type)
+    ) {
+      declare(node["id"]);
+    }
+    if (/^Import\w*Specifier$/.test(node.type)) declare(node["local"]);
+    if (node.type === "CatchClause") declare(node["param"]);
+    if (Array.isArray(node["params"])) for (const param of node["params"]) declare(param);
+    stack.push(...childNodes(node));
   }
-  return false;
+  return { used, declared };
+}
+
+// How this file can already call Node's timingSafeEqual, or null. Only top-level bindings count, and
+// only when nothing else in the file declares the same name: it could shadow the module.
+function existingTimingSafeEqual(root: unknown, names: Names): string | null {
+  const program = (root as { program?: { body?: unknown } }).program;
+  const body = Array.isArray(program?.body) ? program.body.filter(isNode) : [];
+  const pick = (whole: boolean, local: unknown): string | null => {
+    const name = isNode(local) && local.type === "Identifier" ? (local["name"] as string) : "";
+    if (names.declared.get(name) !== 1 || name === "a" || name === "b") return null;
+    if (whole) return `${name}.timingSafeEqual`;
+    return name === "timingSafeEqual" ? name : null; // the scanner knows it only by this name
+  };
+  for (const stmt of body) {
+    if (stmt.type === "ImportDeclaration" && stmt["importKind"] !== "type") {
+      if (!isCryptoSpecifier(stmt["source"])) continue;
+      for (const spec of stmt["specifiers"] as AnyNode[]) {
+        if (spec["importKind"] === "type") continue;
+        const found = pick(spec.type !== "ImportSpecifier", spec["local"]);
+        const imported = spec["imported"] as { name?: string } | undefined;
+        if (found !== null && (imported === undefined || imported.name === "timingSafeEqual")) {
+          return found;
+        }
+      }
+    }
+    if (stmt.type !== "VariableDeclaration") continue;
+    for (const { id, init } of stmt["declarations"] as { id: AnyNode; init?: AnyNode | null }[]) {
+      if (init?.type !== "CallExpression") continue;
+      if ((init["callee"] as { name?: string }).name !== "require") continue;
+      if (!isCryptoSpecifier((init["arguments"] as unknown[])[0])) continue;
+      const found =
+        id.type === "ObjectPattern"
+          ? (id["properties"] as AnyNode[])
+              .filter(
+                (p) => (p["key"] as { name?: string } | undefined)?.name === "timingSafeEqual",
+              )
+              .map((p) => pick(false, p["value"]))[0]
+          : pick(true, id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function isCryptoSpecifier(node: unknown): boolean {
+  const value = isNode(node) ? node["value"] : undefined;
+  return value === "crypto" || value === "node:crypto";
 }
 
 // The finding's location is a single point (the handler declaration line), not a span, so we

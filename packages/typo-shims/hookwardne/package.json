@@ -1,6 +1,6 @@
 {
   "name": "hookwardne",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Did you mean `hookwarden`? This is a typo-defense package. See https://hookwarden.dev",
   "main": "./index.cjs",
   "type": "commonjs",

@@ -2,11 +2,11 @@
 // Builds throwaway tmpdir repos with the runGit-style array-arg discipline and asserts:
 //  - a committed-then-deleted secret blob IS enumerated by gitHistoryBlobs
 //  - the existing ACMR diff path does NOT include it (proves the gap + off-by-default contract)
-//  - resolveHistoryRange branches ref-vs-date and clamps the default to root
+//  - resolveHistoryRange branches ref-vs-date and bounds the default
 //  - binary blobs are classified out
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -116,12 +116,12 @@ describe("gitHistoryBlobs", () => {
 });
 
 describe("resolveHistoryRange", () => {
-  it("returns the whole history (clamped to root) when commit count <= default bound", () => {
+  it("bounds the walk to the last N commits by default", () => {
     const dir = initRepo();
     writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
-    expect(resolveHistoryRange(null, 1000, dir)).toEqual(["HEAD"]);
+    expect(resolveHistoryRange(null, 1000, dir)).toEqual(["--max-count=1000", "HEAD"]);
   });
 
   it("branches to <ref>..HEAD when --since resolves as a git ref", () => {
@@ -136,12 +136,13 @@ describe("resolveHistoryRange", () => {
     expect(resolveHistoryRange(base, 1000, dir)).toEqual([`${base}..HEAD`]);
   });
 
-  it("branches to --since=<date> when --since is not a ref", () => {
+  it("branches to --max-age=<epoch> (local midnight) when --since is a date", () => {
     const dir = initRepo();
     writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
-    expect(resolveHistoryRange("2020-01-01", 1000, dir)).toEqual(["--since=2020-01-01", "HEAD"]);
+    const epoch = new Date(2020, 0, 1).getTime() / 1000;
+    expect(resolveHistoryRange("2020-01-01", 1000, dir)).toEqual([`--max-age=${epoch}`, "HEAD"]);
   });
 
   it("throws on an empty --since value", () => {
@@ -150,5 +151,37 @@ describe("resolveHistoryRange", () => {
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
     expect(() => resolveHistoryRange("   ", 1000, dir)).toThrow(/non-empty/);
+  });
+});
+
+describe("gitDiffNames base", () => {
+  function repo(): string {
+    const dir = initRepo();
+    writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+    git(["add", "."], dir);
+    git(["commit", "-qm", "c0"], dir);
+    git(["tag", "start"], dir);
+    writeFileSync(path.join(dir, "b.ts"), "export const b = 1;\n");
+    git(["add", "."], dir);
+    git(["commit", "-qm", "c1"], dir);
+    return dir;
+  }
+
+  it("never lets the base become a git option", () => {
+    const dir = repo();
+    for (const base of ["--output=pwned", "--output=pwned^{tree}", "-Opwned", "--no-index"]) {
+      expect(() => gitDiffNames(base, dir), base).toThrow(/not a commit or branch/);
+    }
+    expect(existsSync(path.join(dir, "pwned"))).toBe(false);
+  });
+
+  it("names the problem for an unknown base, and accepts tags, SHAs, HEAD~1 and a tree", () => {
+    const dir = repo();
+    expect(() => gitDiffNames("nosuch", dir)).toThrow(/nosuch/);
+    const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    for (const base of ["start", "HEAD~1", revParse("start", dir)]) {
+      expect(gitDiffNames(base, dir)).toEqual(["b.ts"]);
+    }
+    expect(gitDiffNames(emptyTree, dir)).toEqual(["a.ts", "b.ts"]);
   });
 });

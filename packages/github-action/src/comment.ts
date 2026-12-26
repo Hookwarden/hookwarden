@@ -7,11 +7,17 @@
 
 import * as core from "@actions/core";
 import * as github from "@actions/github";
-import { BOT_LOGIN, CLEAN_BODY, renderSummaryBody, STICKY_MARKER } from "@hookwarden/pr-renderer";
-import type { ScanFinding } from "./types.js";
+import {
+  BOT_LOGIN,
+  renderCleanBody,
+  renderSummaryBody,
+  STICKY_MARKER,
+} from "@hookwarden/pr-renderer";
+import type { HandlerToReview, ScanFinding } from "./types.js";
 
 export interface PostCommentInput {
   readonly newFindings: ReadonlyArray<ScanFinding>;
+  readonly handlersToReview?: ReadonlyArray<HandlerToReview>;
   readonly findingsCount: number;
   readonly isFork: boolean;
   readonly eventName: string;
@@ -66,7 +72,7 @@ export async function postOrUpdateStickyComment(input: PostCommentInput): Promis
           owner,
           repo,
           comment_id: existing.id,
-          body: CLEAN_BODY,
+          body: renderCleanBody(input.handlersToReview ?? []),
         });
         core.info(`Updated sticky comment ${existing.id} to clean state`);
       }
@@ -77,6 +83,7 @@ export async function postOrUpdateStickyComment(input: PostCommentInput): Promis
       newFindings: input.newFindings,
       findingsCount: input.findingsCount,
       codeScanningUrl,
+      handlersToReview: input.handlersToReview ?? [],
     });
 
     if (existing !== undefined) {

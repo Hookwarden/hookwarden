@@ -23,6 +23,7 @@ import {
   severityHeaderInline,
   stateText,
 } from "./colors.js";
+import { renderHandlersToReview } from "./review.js";
 
 export interface RenderFindingsOptions {
   readonly useAnsi: boolean;
@@ -361,6 +362,17 @@ export function renderFindings(
   ruleSet: RuleSet | null,
   opts: RenderFindingsOptions,
 ): string {
+  const findings = renderFindingBlocks(result, ruleSet, opts);
+  const review = renderHandlersToReview(result);
+  if (review === "") return findings === "" ? "No findings.\n" : findings;
+  return findings === "" ? `No findings, but ${review}` : `${findings}${review}`;
+}
+
+function renderFindingBlocks(
+  result: ScanResult,
+  ruleSet: RuleSet | null,
+  opts: RenderFindingsOptions,
+): string {
   // Split parse-error findings (engine telemetry) from rule findings (webhook
   // verification verdicts). Rule findings drive the severity tally + glyphs;
   // parse errors render in a distinct trailing block so the headline severity
@@ -368,7 +380,7 @@ export function renderFindings(
   const ruleFindings = result.findings.filter((f) => f.rule_id !== "engine/parse-error");
   const parseErrorFindings = result.findings.filter((f) => f.rule_id === "engine/parse-error");
 
-  if (ruleFindings.length === 0 && parseErrorFindings.length === 0) return "No findings.\n";
+  if (ruleFindings.length === 0 && parseErrorFindings.length === 0) return "";
 
   const rulesByID = indexRules(ruleSet);
   const sorted = [...ruleFindings].sort(compareFindings);
@@ -388,7 +400,6 @@ export function renderFindings(
     const blocks: string[] = [];
     if (renderedRules.length > 0) blocks.push(renderedRules.join("\n\n"));
     if (renderedParseErrors.length > 0) blocks.push(renderedParseErrors.join("\n\n"));
-    if (blocks.length === 0) return "No findings.\n";
     return `${blocks.join("\n\n")}\n\n`;
   }
 

@@ -188,29 +188,12 @@ npx hookwarden scan --history --since v1.0.0    # since a tag/ref
 npx hookwarden scan --history --since 2026-01-01
 ```
 By default `scan` only inspects the working tree. `--history` also walks the git
-history — **including files deleted before HEAD** — so a secret that was
-force-pushed away is still found (closing the trufflehog/gitleaks parity gap).
+history — **including files deleted before HEAD** — so a secret that was removed
+later is still found. Only leaked secrets are reported from the history, not old
+handlers that have been fixed. It reads the commits reachable from HEAD in your
+clone; a shallow clone prints a warning (in CI set `fetch-depth: 0`).
 Off by default, bounded to the last 1000 commits unless `--since` narrows it, and
 fully open-source — it never needs a token.
-
-**Live verification — is the leaked key still active? (`--verify-secrets`):**
-```bash
-# Team tier — not open yet. Without a token the flag makes no provider calls.
-HOOKWARDEN_TOKEN=hw_… npx hookwarden scan --verify-secrets
-```
-`--verify-secrets` checks whether a leaked **API-key-class** credential (Stripe
-`rk_`/`sk_`, GitHub `ghs_`) is still *alive* by making a single read-only call to
-the secret's **own** provider, straight from your machine — hookwarden never sees
-the secret. A `live` leak is escalated to `critical`; a `dead` (rotated/revoked)
-one is downgraded to `info`. It's part of the **paid team tier, which isn't open yet**;
-off by default and explicit opt-in only.
-
-- The credential is held in-memory only and redacted in all output.
-- The entitlement check transmits **only** your token — never the secret.
-- A webhook **signing** secret (`whsec_`, GitHub webhook secret) is always
-  reported `unverified` — no provider can confirm a signing secret's liveness.
-- Without a valid `HOOKWARDEN_TOKEN`, findings are reported `unverified` and no
-  provider call is made.
 
 See [Install](#-install) for permanent install via npm, Homebrew, Scoop, or PyPI. Full flag reference: `npx hookwarden --help`.
 
@@ -247,7 +230,7 @@ npx hookwarden fix ./your-app --write
 
 **Safety contract:**
 
-- **Atomic staging** — every rewrite lands in `.hookwarden-fix-staging/<run-id>/` first; the original files are renamed into place only after a re-scan confirms zero new findings. On any failure, the staging dir persists for inspection.
+- **Atomic staging** — every rewrite lands in `.hookwarden-fix-staging/<run-id>/` first; a staged file replaces the original only after a re-scan of the project confirms that the finding is gone, no new one appeared, and the file still parses. Otherwise the original stays untouched, the command names the file and the reason and exits 1, and the staged copy is kept for inspection.
 - **Forbidden-range mask** — the fixer NEVER edits inside template literals (JS/TS), triple-quoted strings (Python), heredocs/nowdocs/encapsed strings (PHP), or comments. Mask runs before every edit.
 - **Conflict resolver** — when two findings target overlapping byte ranges, the fixer aborts the commit and prints an `--only <rule-id>` recipe so you can apply them one at a time.
 - **Versioned JSON schema** — `--format json` emits a machine-readable diff with a `version` field for IDE-plugin and CI tooling.
@@ -274,6 +257,17 @@ No findings.
 ────────────
 0 webhook handlers across 0 files
 Scanned in 22 ms · 1 / 1 candidates parsed (100.0% coverage)
+```
+
+**A handler hookwarden cannot judge — named, never passed over in silence (exit code unchanged):**
+
+```
+$ hookwarden scan ./your-app
+No findings, but 1 webhook handler needs a manual look: hookwarden could not tell whether the signature is checked.
+  ?  app.js:3  /webhooks/stripe  provider unclear
+────────────
+1 webhook handler across 1 file
+Scanned in 22 ms · 2 / 2 candidates parsed (100.0% coverage)
 ```
 
 **Scan with the canonical Express middleware-ordering bug — exits 1:**
@@ -384,6 +378,7 @@ The `state` column (right of the rule id) is the architectural three-state verdi
         "suppressed": null
       }
     ],
+    "handlers_to_review": [],
     "scanned_at": "2026-05-05T18:31:33.653Z",
     "parsed_files_count": 1,
     "parse_candidates_count": 1
@@ -391,6 +386,8 @@ The `state` column (right of the rule id) is the architectural three-state verdi
   "suppressions": { "applied": [], "stale": [] }
 }
 ```
+
+`handlers_to_review` names the webhook handlers without a verdict (`file_path`, `location`, `provider`, `route_pattern`). In SARIF they are `toolExecutionNotifications` of level `note`, so they open no alert.
 
 Sorted keys, schema-versioned, byte-stable across runs (modulo `scanned_at`). SARIF output round-trips through GitHub Code Scanning and deduplicates via `partialFingerprints` on re-upload.
 
@@ -703,13 +700,15 @@ pre-commit hook · Homebrew tap · Scoop/WinGet manifests · standalone binaries
 
 **✅ v0.9 — Go support.** net/http, chi, gin and echo handlers, with a `bytes.Equal` → `hmac.Equal` rule and fixer.
 
-**✅ v0.10 — Leaked secrets.** `scan --history` searches git history; `scan --verify-secrets` (paid team tier, not open yet) checks whether a leaked API key is still live.
+**✅ v0.10 — Leaked secrets.** `scan --history` searches git history.
 
 **✅ v0.11 — Next.js Pages Router.** Webhook handlers under `pages/api/**` are detected.
 
 **✅ v0.12 — PayPal, Braintree and NMI.** Three new provider rule packs (27 providers).
 
 **✅ v0.13 — Local UI and rule check.** `hookwarden ui` and an HTML report; rules checked against each provider's docs.
+
+**✅ v0.14 — Fewer missed secrets, fewer false alarms.** Secrets in constants are found, CommonJS helpers are followed, `scan --history` works from the command line, `fix --write` keeps a working handler working and re-scans before it replaces a file, and `scan` names the handlers it cannot judge.
 
 ---
 

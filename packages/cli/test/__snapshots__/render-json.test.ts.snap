@@ -66,6 +66,7 @@ exports[`renderJson — D-59 envelope > snapshot — canonical mixed scan with a
         }
       }
     ],
+    "handlers_to_review": [],
     "inventory": [],
     "parse_candidates_count": 10,
     "parse_errors_count": 0,

@@ -38,7 +38,7 @@ const LEAK_HANDLER = [
   "import Stripe from 'stripe';",
   "const app = express();",
   "app.post('/webhooks/stripe', (req, res) => {",
-  "  const secret = 'whsec_xyz';",
+  "  const secret = 'whsec_Fake1xyz';",
   "  res.send('ok');",
   "});",
 ].join("\n");
@@ -84,22 +84,47 @@ describe("runHistoryScan", () => {
     expect((leak?.metadata.history_commit as string | undefined)?.length).toBeGreaterThan(0);
     expect(leak?.message).toContain("In git history");
   });
+});
 
-  it("scans each unique blob once — the candidate set is unique blobs, not commit count", async () => {
-    const dir = repoWithDeletedLeak(); // 6 commits, but few unique code blobs
-    const out = await runHistoryScan({
-      rootPath: dir,
-      resolvedConfig: CONFIG_DEFAULTS,
-      since: null,
-      defaultN: 1000,
-      verbose: false,
-    });
-    // util.ts is unchanged across all 6 commits → appears exactly once in the candidate set.
-    const utilCandidates = out.walkResult.files.filter((p) => p === "util.ts");
-    expect(utilCandidates).toHaveLength(1);
-    // Total candidates stay far below the commit count.
-    expect(out.walkResult.files.length).toBeLessThan(6);
-  });
+describe("a secret moved into a constant, then replaced by a placeholder", () => {
+  it.each([
+    ["stripe", "whsec_", "stripe-signature"],
+    ["anthropic-agent-sdk", "sk-ant-", "x-signature"],
+  ])(
+    "%s: the old secret is reported once, the placeholder never",
+    async (provider, prefix, header) => {
+      const dir = initRepo();
+      const route = provider === "stripe" ? "/webhooks/stripe" : "/webhooks/anthropic-agent";
+      const write = (secret: string) => {
+        writeFileSync(
+          path.join(dir, "app.ts"),
+          `import express from "express";
+const SECRET = "${prefix}${secret}";
+const app = express();
+app.post("${route}", (req, res) => { check(req.body, req.headers["${header}"], SECRET); });
+`,
+        );
+        git(["add", "."], dir);
+        git(["commit", "-qm", "change"], dir);
+      };
+      write("Fake1Old2Body3");
+      write("test_secret");
+      write("your_secret_here");
+      const out = await runHistoryScan({
+        rootPath: dir,
+        resolvedConfig: CONFIG_DEFAULTS,
+        since: null,
+        defaultN: 1000,
+        verbose: false,
+      });
+      const leaks = out.result.findings.filter((f) =>
+        f.rule_id.endsWith("hardcoded-secret-prefix"),
+      );
+      expect(leaks.map((f) => [f.rule_id, f.location.line])).toEqual([
+        [`${provider}/hardcoded-secret-prefix`, 2],
+      ]);
+    },
+  );
 });
 
 describe("scan --history / --since wiring", () => {

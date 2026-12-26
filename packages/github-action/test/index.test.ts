@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   setFailed: vi.fn(),
   warning: vi.fn(),
   info: vi.fn(),
+  notice: vi.fn(),
   getInput: vi.fn(),
   listComments: vi.fn(),
   createComment: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@actions/core", () => ({
   setFailed: mocks.setFailed,
   warning: mocks.warning,
   info: mocks.info,
+  notice: mocks.notice,
 }));
 
 vi.mock("@actions/github", () => ({
@@ -252,6 +254,33 @@ describe("ACTION-02 PR comment behavior", () => {
   });
 });
 
+describe("handlers without a verdict", () => {
+  it("are named in the log and in the updated comment, and do not fail the check", async () => {
+    prContext();
+    const handler = {
+      file_path: "src/hook.js",
+      location: { line: 3, col: 1 },
+      provider: "multiple",
+      route_pattern: "/webhooks/stripe",
+    };
+    const head = { ...sampleScan, scan: { ...sampleScan.scan, handlers_to_review: [handler] } };
+    setExecToReturnEnvelope([sampleScan, head]);
+    mocks.listComments.mockResolvedValue({
+      data: [{ id: 999, body: STICKY_MARKER, user: { login: "github-actions[bot]" } }],
+    });
+
+    const { run } = await import("../src/index.js");
+    await run();
+
+    expect(mocks.notice).toHaveBeenCalledWith(expect.stringContaining("src/hook.js:3"));
+    const body = mocks.updateComment.mock.calls[0]?.[0].body as string;
+    expect(body).toContain("1 webhook handler(s) need a manual look");
+    expect(body).toContain("`src/hook.js:3`");
+    expect(body).not.toContain("✅");
+    expect(mocks.setFailed).not.toHaveBeenCalled();
+  });
+});
+
 describe("ACTION-03 SARIF upload", () => {
   it("uploads SARIF on push event (D-85 full scan + upload)", async () => {
     pushContext();
@@ -335,5 +364,19 @@ describe("Output setting (D-88 — all 4 outputs)", () => {
     // non-PR event → new-findings-count = 0
     const newFindingsCall = mocks.setOutput.mock.calls.find((c) => c[0] === "new-findings-count");
     expect(newFindingsCall?.[1]).toBe(0);
+  });
+});
+
+describe("refs from the pull request never become git options", () => {
+  it.each(["--upload-pack=touch pwned", "-f"])("refuses base ref %s", async (ref) => {
+    prContext();
+    const pr = mocks.context.payload["pull_request"] as { base: { ref: string } };
+    pr.base.ref = ref;
+    setExecToReturnEnvelope([sampleScan]);
+    const { runActionScan } = await import("../src/scan.js");
+    await expect(
+      runActionScan({ failOn: "high", configPath: undefined, workingDirectory: "." }),
+    ).rejects.toThrow(/refusing git ref/);
+    expect(mocks.exec).not.toHaveBeenCalled();
   });
 });

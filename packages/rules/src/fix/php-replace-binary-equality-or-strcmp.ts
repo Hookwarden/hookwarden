@@ -4,14 +4,15 @@
 //
 // Safety claim (D-11):
 //   1. Local: YES (single binary_expression range)
-//   2. Semantic-preserving: YES (hash_equals returns bool; strcmp(...) === 0 returns bool)
+//   2. Semantic-preserving: YES. hash_equals throws a TypeError on null (a missing header), where
+//      `===` was just false, so both sides are cast to string.
 //   3. Strengthens security: YES (constant-time)
 //   4. No new imports: YES (hash_equals is core PHP — no importsToAdd)
-//   5. No type errors: YES (PHP weak typing; hash_equals accepts string|null)
+//   5. No type errors: YES (both operands are cast to string)
 //
 // Handles 2 shapes:
-//   $expected === $sig                  → hash_equals($expected, $sig)
-//   strcmp($expected, $sig) === 0       → hash_equals($expected, $sig)
+//   $expected === $sig                  → hash_equals((string) $expected, (string) $sig)
+//   strcmp($expected, $sig) === 0       → hash_equals((string) $expected, (string) $sig)
 
 import type { Finding, ParsedFile } from "@hookwarden/engine";
 import type { FixEdit } from "@hookwarden/fix";
@@ -33,10 +34,13 @@ export function phpReplaceBinaryEqualityOrStrcmp(
   const lineSource = sliceLine(parsedFile.source_text, finding.location.line);
   if (lineSource.includes("hash_equals")) return null;
   const tree = parsedFile.raw_ast as { readonly rootNode: TsNode };
-  const node = findBinaryAtLine(tree.rootNode, finding.location.line);
-  if (node === null) return null;
-  const operator = findOperatorText(node);
-  if (operator === null || !FIXABLE_OPERATORS.has(operator)) return null;
+  const candidates = tree.rootNode
+    .descendantsOfType("binary_expression")
+    .filter((n) => n?.startPosition.row === finding.location.line - 1)
+    .filter((n) => n !== null && FIXABLE_OPERATORS.has(findOperatorText(n) ?? ""));
+  // More than one: never guess which comparison is the signature check.
+  const node = candidates[0];
+  if (!node || candidates.length > 1) return null;
   const leftChild = node.childForFieldName("left");
   const rightChild = node.childForFieldName("right");
   if (leftChild === null || rightChild === null) return null;
@@ -47,11 +51,11 @@ export function phpReplaceBinaryEqualityOrStrcmp(
   const before = source.slice(node.startIndex, node.endIndex);
   let after: string;
   if (strcmpArgs !== null) {
-    after = `hash_equals(${strcmpArgs.a}, ${strcmpArgs.b})`;
+    after = `hash_equals(${toStringCast(strcmpArgs.a)}, ${toStringCast(strcmpArgs.b)})`;
   } else {
     const leftSrc = source.slice(leftChild.startIndex, leftChild.endIndex);
     const rightSrc = source.slice(rightChild.startIndex, rightChild.endIndex);
-    after = `hash_equals(${leftSrc}, ${rightSrc})`;
+    after = `hash_equals(${toStringCast(leftSrc)}, ${toStringCast(rightSrc)})`;
   }
   return {
     ruleId: finding.rule_id,
@@ -65,6 +69,11 @@ export function phpReplaceBinaryEqualityOrStrcmp(
     after,
     safety: "safe",
   };
+}
+
+function toStringCast(operand: string): string {
+  // A cast binds tighter than `.` and `??`, so anything but a plain variable needs parentheses.
+  return /^\$\w+$/.test(operand) ? `(string) ${operand}` : `(string) (${operand})`;
 }
 
 function extractStrcmpArgs(
@@ -99,22 +108,6 @@ function extractStrcmpArgs(
 
 function isIntegerZero(node: TsNode): boolean {
   return node.type === "integer" && node.text === "0";
-}
-
-function findBinaryAtLine(root: TsNode, targetLine: number): TsNode | null {
-  const stack: TsNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) continue;
-    if (node.type === "binary_expression" && node.startPosition.row + 1 === targetLine) {
-      return node;
-    }
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child !== null) stack.push(child);
-    }
-  }
-  return null;
 }
 
 function findOperatorText(node: TsNode): string | null {

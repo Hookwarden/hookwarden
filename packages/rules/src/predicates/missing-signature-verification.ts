@@ -127,12 +127,17 @@ function escapeRegExp(s: string): string {
 // `<callee>(request)` in the redacted snippet has no keyword/param-list collision. `request` must be
 // followed by `,` or `)` — so `req.json()` (request as receiver) and `fn(req.body)` (a parsed
 // property) do NOT match: those consume the body, making downstream verification impossible (still
-// not-verified). Uses redacted_snippet + reachable_symbols, both always present on the handler.
+// not-verified). A callee whose body was found and walked is not opaque: if everything it reaches was
+// walked too, there is nothing left to defer to. Uses redacted_snippet + reachable_symbols, both always present on the handler.
 export function delegatesRawRequestToImportedCallee(handler: WebhookHandler): boolean {
   const snippet = handler.redacted_snippet;
   if (!snippet) return false;
+  const opaqueBelow = handler.reachable_symbols.some(
+    (s) => s.hops > 1 && s.import_source !== null && s.followed !== true,
+  );
   for (const sym of handler.reachable_symbols) {
     if (sym.import_source === null) continue;
+    if (sym.followed === true && !opaqueBelow) continue;
     const callee = sym.qualified_name.split(".").pop() ?? sym.qualified_name;
     if (!callee) continue;
     const re = new RegExp(`\\b${escapeRegExp(callee)}\\s*\\(\\s*(?:req|request)\\s*[,)]`);

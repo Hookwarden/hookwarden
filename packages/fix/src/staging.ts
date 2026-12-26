@@ -57,17 +57,20 @@ export async function stageFile(
 
 /**
  * Per-file atomic rename via fs.rename. NOT atomic across the batch — if N renames
- * succeed and the (N+1)th fails, already-renamed files stay renamed. The orchestrator
- * (Plan 08 conflict-resolver) wraps commitStaging in a pre-commit re-scan gate so
- * the failure mode is caught BEFORE any rename, not midway.
+ * succeed and the (N+1)th fails, already-renamed files stay renamed. The caller (writeFixes in
+ * the CLI) re-scans the staged copies first and passes only the ones that are clean.
  *
  * D-20 inspection contract: on ANY rename error, the staging dir PERSISTS for
  * the user to inspect. Only on full-batch success is the staging dir removed.
  */
-export async function commitStaging(run: StagingRun): Promise<void> {
+export async function commitStaging(
+  run: StagingRun,
+  opts: { readonly keepStagingDir?: boolean } = {},
+): Promise<void> {
   for (const entry of run.stagedFiles) {
     await fs.rename(entry.staged, entry.from);
   }
+  if (opts.keepStagingDir === true) return; // refused rewrites are still in there
   // All renames succeeded — clean up the staging dir.
   await fs.rm(run.stagingDir, { recursive: true, force: true });
 }

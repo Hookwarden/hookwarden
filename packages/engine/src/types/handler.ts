@@ -77,6 +77,7 @@ export interface WebhookEvidence {
   readonly provider: string; // resolved against provider catalog; "unknown" if not catalog-attributable
   readonly location: SourceLocation;
   readonly detail: string; // e.g. matched header name, package name, regex pattern label
+  readonly symbol?: string; // secret_literal_match: the constant outside the handler that holds it
 }
 
 export interface ResolvedMiddleware {
@@ -99,6 +100,10 @@ export interface ReachableSymbol {
   readonly import_source: string | null; // e.g. "stripe"
   readonly hops: number; // 0 = direct call in handler; <= config.reachability_max_depth
   readonly via: string; // descriptive trace summary
+  readonly followed?: true; // imported, and its body was found in the scanned files and walked
+  // The project's own function, and it cannot check a signature: every call below it was read, and
+  // none of them can. Its name (`verify`) is then no evidence of a check. Absent when in doubt.
+  readonly cannot_verify?: true;
 }
 
 // D-36 contract — every field used by Phase 3 CLI inventory + Phase 8 SaaS Inventory dashboard.

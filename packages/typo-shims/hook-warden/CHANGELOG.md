@@ -1,5 +1,19 @@
 # hook-warden
 
+## 0.14.0
+
+### Patch Changes
+
+- Updated dependencies [f3d9ecc]
+- Updated dependencies [8cf4a7b]
+- Updated dependencies [330ac1c]
+- Updated dependencies [19df53b]
+- Updated dependencies [71bc67b]
+- Updated dependencies [d605683]
+- Updated dependencies [0592366]
+- Updated dependencies [330dde1]
+  - hookwarden@0.14.0
+
 ## 0.13.0
 
 ### Patch Changes

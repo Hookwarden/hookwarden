@@ -166,3 +166,45 @@ describe("renderSummaryBody", () => {
     expect(body).not.toContain("Use crypto.timingSafeEqual");
   });
 });
+
+describe("table cells", () => {
+  const row = (overrides: Partial<ScanFinding>): string => {
+    const lines = renderSummaryBody({
+      newFindings: [mkFinding(overrides)],
+      findingsCount: 1,
+      codeScanningUrl: URL,
+    }).split("\n");
+    const at = lines.indexOf("| --- | --- | --- | --- |");
+    expect(lines[at + 2]).toBe(""); // one finding, one line
+    return lines[at + 1] ?? "";
+  };
+  const fixCell = (message: string): string | undefined => row({ message }).split(" | ").at(-1);
+
+  it("keeps line breaks and pipes, in messages and file names, from breaking the table", () => {
+    const line = row({ message: "Use `a || b`\r\nor\nc \\| d", file_path: "src/a|b\n.ts" });
+    expect(line).toBe(
+      "| high | `src/a\\|b .ts:10` | `rule.default` | Use `a \\|\\| b` or c \\| d |",
+    );
+  });
+
+  it.each([
+    [
+      "The call to `stripe.webhooks.constructEvent` is\nmissing. More text.",
+      "The call to `stripe.webhooks.constructEvent` is missing.",
+    ],
+    [
+      "Extract the hex part, e.g. Buffer.from(x). More.",
+      "Extract the hex part, e.g. Buffer.from(x).",
+    ],
+    ["Join `a + '. ' + B`. More.", "Join `a + '. ' + B`."],
+    ["Needs Node 22.4 or newer", "Needs Node 22.4 or newer"],
+  ])("ends at the end of the sentence: %j", (message, expected) => {
+    expect(fixCell(message)).toBe(`${expected} |`);
+  });
+
+  it.each(["Fix:", "Fix (Express):", "Recommended:"])("shows the advice after '%s'", (label) => {
+    expect(fixCell(`Something is wrong. Really.\n\n${label} use\n\`x.y()\`. Then more.`)).toBe(
+      "use `x.y()`. |",
+    );
+  });
+});

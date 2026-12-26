@@ -1,6 +1,6 @@
 {
   "name": "@hookwarden/ui",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Local web UI and single-file HTML report for the hookwarden CLI. Served from 127.0.0.1 only; zero network.",
   "homepage": "https://hookwarden.dev",
   "bugs": {

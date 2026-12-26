@@ -57,7 +57,7 @@ describe("ui handlers", () => {
     const r = await buildHandlers(tmp, undefined).applyFix(TARGET);
     expect(r.applied).toBe(1);
     expect(await fs.readFile(path.join(tmp, "server.ts"), "utf-8")).toContain(
-      "crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))",
+      "crypto.timingSafeEqual(a, b))(Buffer.from(String(sig)), Buffer.from(String(expected)))",
     );
     expect((r.scan as Envelope).scan.findings.map((f) => f.rule_id)).not.toContain(TARGET.ruleId);
   });

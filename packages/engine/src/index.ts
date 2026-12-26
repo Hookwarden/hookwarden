@@ -14,6 +14,7 @@ export {
   buildProjectModel,
   type N8nWorkflowFileInput,
 } from "./model/index.js";
+export { isPlaceholderSecret } from "./model/secret-literals.js";
 export { type ParseJsTsInput, parseJsTs } from "./parsers/babel.js";
 export { type ParseGoInput, parseGo } from "./parsers/go.js";
 export { extractGoLiterals } from "./parsers/go-literals.js";

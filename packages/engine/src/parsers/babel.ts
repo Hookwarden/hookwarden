@@ -6,6 +6,7 @@
 import { type ParserPlugin, parse } from "@babel/parser";
 import type { File, ImportDeclaration, Node } from "@babel/types";
 import type { ImportEdge, ParsedFile, ParseErrorRecord } from "../types/project-model.js";
+import { walkBabelAst } from "./walk.js";
 
 export interface ParseJsTsInput {
   readonly file_path: string; // repo-relative
@@ -70,7 +71,8 @@ export async function parseJsTs(input: ParseJsTsInput): Promise<ParsedFile> {
     };
   }
   // D-27: when parse_error is set, downstream rules MUST NOT inspect raw_ast — return empty imports.
-  const imports: ReadonlyArray<ImportEdge> = ast === null ? [] : extractImports(ast, file_path);
+  const imports: ReadonlyArray<ImportEdge> =
+    ast === null ? [] : extractImports(ast, file_path, source_text);
   return {
     file_path,
     language,
@@ -82,7 +84,11 @@ export async function parseJsTs(input: ParseJsTsInput): Promise<ParsedFile> {
   };
 }
 
-function extractImports(ast: File, fromFile: string): ReadonlyArray<ImportEdge> {
+function extractImports(
+  ast: File,
+  fromFile: string,
+  sourceText: string,
+): ReadonlyArray<ImportEdge> {
   const out: ImportEdge[] = [];
   for (const stmt of ast.program.body) {
     // ES module imports: import { a, b as c } from 'x'; import d from 'x'; import * as ns from 'x';
@@ -90,25 +96,116 @@ function extractImports(ast: File, fromFile: string): ReadonlyArray<ImportEdge> 
       out.push(toImportEdge(stmt, fromFile));
       continue;
     }
-    // CJS interop: const x = require('y'); top-level only.
+    // CJS interop, top level: const x = require('y'); const { a, b: c } = require('y');
+    // const x = require('y').a;
     if (stmt.type === "VariableDeclaration") {
       for (const decl of stmt.declarations) {
-        if (decl.init?.type !== "CallExpression") continue;
-        const callee = decl.init.callee;
-        if (callee.type !== "Identifier" || callee.name !== "require") continue;
-        const arg = decl.init.arguments[0];
-        if (!arg || arg.type !== "StringLiteral") continue;
-        const local = decl.id.type === "Identifier" ? decl.id.name : "<destructured>";
-        out.push({
-          from_file: fromFile,
-          to_module: arg.value,
-          imported_names: [{ local, source: "default" }],
-          is_default: true,
-        });
+        const edge = requireEdge(decl, fromFile);
+        if (edge) out.push(edge);
       }
     }
   }
+  if (sourceText.includes("require(")) out.push(...nestedRequires(ast, out, fromFile));
   return out;
+}
+
+type ImportedName = ImportEdge["imported_names"][number];
+
+/** Module name of a `require('y')` call, or null for anything else. */
+export function requiredModule(node: Node | null | undefined): string | null {
+  if (node?.type !== "CallExpression") return null;
+  if (node.callee.type !== "Identifier" || node.callee.name !== "require") return null;
+  const arg = node.arguments[0];
+  return arg?.type === "StringLiteral" ? arg.value : null;
+}
+
+/** `require('y').a` → { module: "y", member: "a" }; `require('y')` → member null. */
+function requireTarget(
+  node: Node | null | undefined,
+): { readonly module: string; readonly member: string | null } | null {
+  const whole = requiredModule(node);
+  if (whole !== null) return { module: whole, member: null };
+  if (node?.type !== "MemberExpression" || node.computed) return null;
+  const module = requiredModule(node.object);
+  return module !== null && node.property.type === "Identifier"
+    ? { module, member: node.property.name }
+    : null;
+}
+
+function requireEdge(
+  decl: { readonly id: Node; readonly init?: Node | null | undefined },
+  fromFile: string,
+): ImportEdge | null {
+  const target = requireTarget(decl.init);
+  if (target === null) return null;
+  const names: ImportedName[] = [];
+  if (decl.id.type === "Identifier") {
+    names.push({ local: decl.id.name, source: target.member ?? "default" });
+  } else if (decl.id.type === "ObjectPattern" && target.member === null) {
+    for (const prop of decl.id.properties) {
+      if (prop.type !== "ObjectProperty" || prop.computed) continue;
+      const source =
+        prop.key.type === "Identifier"
+          ? prop.key.name
+          : prop.key.type === "StringLiteral"
+            ? prop.key.value
+            : null;
+      const bound = prop.value.type === "AssignmentPattern" ? prop.value.left : prop.value;
+      if (source !== null && bound.type === "Identifier") names.push({ local: bound.name, source });
+    }
+  }
+  return {
+    from_file: fromFile,
+    to_module: target.module,
+    imported_names: names,
+    is_default: decl.id.type === "Identifier" && target.member === null,
+  };
+}
+
+// require() below the top level: `const { verify } = require('./x')` inside a function, and
+// `require('./x').verify(req)`. Import edges have no scope, so a name counts only when nothing else
+// in the file uses it — two functions that each load a different `run` must not be mixed up.
+function nestedRequires(
+  ast: File,
+  topLevel: ReadonlyArray<ImportEdge>,
+  fromFile: string,
+): ReadonlyArray<ImportEdge> {
+  const uses = new Map<string, number>();
+  const use = (name: string): void => {
+    uses.set(name, (uses.get(name) ?? 0) + 1);
+  };
+  for (const edge of topLevel) for (const n of edge.imported_names) use(n.local);
+  const topDecls = new Set<Node>(
+    ast.program.body.flatMap((s) => (s.type === "VariableDeclaration" ? s.declarations : [])),
+  );
+  const found: ImportEdge[] = [];
+  walkBabelAst(ast, (node) => {
+    if (node.type === "FunctionDeclaration" && node.id) use(node.id.name);
+    if (node.type === "VariableDeclarator") {
+      const edge = requireEdge(node, fromFile);
+      if (edge === null) {
+        if (node.id.type === "Identifier") use(node.id.name);
+      } else if (!topDecls.has(node)) {
+        for (const n of edge.imported_names) use(n.local);
+        found.push(edge);
+      }
+    }
+    if (node.type === "CallExpression") {
+      const target = requireTarget(node.callee);
+      if (target === null || target.member === null) return;
+      use(target.member);
+      found.push({
+        from_file: fromFile,
+        to_module: target.module,
+        imported_names: [{ local: target.member, source: target.member }],
+        is_default: false,
+      });
+    }
+  });
+  return found.map((edge) => ({
+    ...edge,
+    imported_names: edge.imported_names.filter((n) => uses.get(n.local) === 1),
+  }));
 }
 
 function toImportEdge(node: ImportDeclaration, fromFile: string): ImportEdge {

@@ -13,6 +13,7 @@
 // (D-04). The dispatch imports NO private rotation/integrations/api package — it
 // is a minimal OSS reimplementation that copies only the call shapes.
 
+import { type Finding, isPlaceholderSecret } from "@hookwarden/engine";
 import { probeGithubToken } from "./github.js";
 import { probeStripeKey } from "./stripe.js";
 import type { Liveness, ProbeFetch, ProbeResponse } from "./verdict.js";
@@ -78,34 +79,24 @@ export async function probeLiveness(rawValue: string, deps: ProbeDeps = {}): Pro
 
 // The token-character run a leaked credential spans after its prefix. Mirrors
 // the leak-scanner's body class (base64 / base64url material).
-const CREDENTIAL_BODY = /[A-Za-z0-9+/=_-]+/;
+const CREDENTIAL_BODY = /^[A-Za-z0-9+/=_-]+/;
 
 /**
- * Recover the RAW leaked credential from the source region a LEAK finding points
- * at. The finding's `location` spans the HANDLER (not the literal), and the
- * snippet is redacted — so to probe, the CLI re-reads the user's own source and
- * scans the handler region for one of the provider's catalog prefixes, returning
- * the full `prefix + value` run. Returns null when no prefix is found. The value
- * is the caller's to hold in-memory only (D-04).
+ * Recover the RAW leaked credential a LEAK finding points at: its `location` is the literal's own
+ * position, and nothing in the finding carries the value. Returns null when the text at that place
+ * is not that kind of secret (another version of the file) or is only a placeholder. The value is
+ * the caller's to hold in-memory only (D-04).
  */
 export function extractCredential(
   sourceText: string,
-  region: { line: number; endLine: number },
-  prefixes: ReadonlyArray<string>,
+  finding: Pick<Finding, "location" | "metadata">,
 ): string | null {
-  const lines = sourceText.split(/\r?\n/);
-  // location is 1-indexed and end_line inclusive.
-  const slice = lines.slice(Math.max(0, region.line - 1), region.endLine).join("\n");
-  for (const prefix of prefixes) {
-    if (prefix.length === 0) continue;
-    const at = slice.indexOf(prefix);
-    if (at < 0) continue;
-    CREDENTIAL_BODY.lastIndex = 0;
-    const bodyMatch = CREDENTIAL_BODY.exec(slice.slice(at + prefix.length));
-    const body = bodyMatch !== null && bodyMatch.index === 0 ? bodyMatch[0] : "";
-    return prefix + body;
-  }
-  return null;
+  const prefix = String(finding.metadata["secret_prefix"] ?? "");
+  const line = sourceText.split("\n")[finding.location.line - 1] ?? "";
+  const rest = line.slice(finding.location.col - 1);
+  if (prefix === "" || !rest.startsWith(prefix)) return null;
+  const body = CREDENTIAL_BODY.exec(rest.slice(prefix.length))?.[0] ?? "";
+  return isPlaceholderSecret(body) ? null : prefix + body;
 }
 
 /**

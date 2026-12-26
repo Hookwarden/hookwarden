@@ -49,7 +49,7 @@ import { type LoadRulesOptions, loadRulesFromDir } from "./load-rules.js";
 import type { IgnoreFilter } from "./suppress/ignore-file.js";
 import { loadHookwardenIgnore } from "./suppress/ignore-file.js";
 import type { InlineSuppressions } from "./suppress/inline-comments.js";
-import { extractInlineSuppressions } from "./suppress/inline-comments.js";
+import { extractInlineSuppressions, suppressionLines } from "./suppress/inline-comments.js";
 import { detectStale, type StaleSuppression } from "./suppress/stale.js";
 import { type WalkResult, walkProject } from "./walker/index.js";
 import { discoverN8nInputs } from "./walker/n8n-discovery.js";
@@ -92,6 +92,9 @@ export interface RunScanInput {
   // for detection" seam: the engine's secret_literal_match matcher runs unchanged on
   // blob text. Parallel to `fileList`; takes precedence when both are set.
   readonly virtualFiles?: ReadonlyArray<{ readonly path: string; readonly text: string }>;
+  // Absolute path → file to read instead. `fix --write` scans its staged copies in the place of the
+  // originals this way, with the rest of the project around them.
+  readonly readFrom?: ReadonlyMap<string, string>;
 }
 
 export interface RunScanOutput {
@@ -183,8 +186,7 @@ function annotateOne(
 ): { finding: Finding; drift_note: string | null } {
   // 1. Inline match: file + line + rule_id present in perLine map.
   const fileLineMap = inline.perLine.get(f.file_path);
-  const lineSet = fileLineMap?.get(f.location.line);
-  if (lineSet?.has(f.rule_id)) {
+  if (suppressionLines(f).some((line) => fileLineMap?.get(line)?.has(f.rule_id))) {
     return { finding: { ...f, suppressed: { source: "inline" } }, drift_note: null };
   }
   // 2. Ignore match: file_path matches a pattern.
@@ -343,7 +345,10 @@ export async function runScan(input: RunScanInput): Promise<RunScanOutput> {
         ? virtualFiles.map((vf) => limit(async () => parseByPath(vf.path, vf.text)))
         : walkResult.files.map((abs) =>
             limit(async () =>
-              parseByPath(path.relative(scanDir, abs), await fs.readFile(abs, "utf-8")),
+              parseByPath(
+                path.relative(scanDir, abs),
+                await fs.readFile(input.readFrom?.get(abs) ?? abs, "utf-8"),
+              ),
             ),
           ),
     );

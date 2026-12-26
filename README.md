@@ -115,7 +115,7 @@ hookwarden --version   # check what you have
 | **npx** (no install) | `npx hookwarden@latest scan .` — `@latest` bypasses the npx cache |
 | **direct binary** | re-download from [Releases](https://github.com/Hookwarden/hookwarden/releases/latest) |
 
-Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.13.0` everywhere). Pin in CI with `npx hookwarden@0.13.0 scan .` if you want byte-stable verdicts across runs.
+Rule pack versions move with the CLI (engine, rules, and CLI ship as a fixed group — `0.14.0` everywhere). Pin in CI with `npx hookwarden@0.14.0 scan .` if you want byte-stable verdicts across runs.
 
 ---
 
@@ -154,8 +154,9 @@ npx hookwarden scan ./your-app --format html > report.html   # one offline file 
 
 By default `scan` only looks at your working tree. `--history` also walks the
 git history — including files that were **committed then deleted** before HEAD —
-so a secret that was force-pushed away is still found. It's off by default and
-bounded to the last 1000 commits; narrow it with `--since <ref|date>`:
+so a secret that was removed later is still found. Only leaked secrets are
+reported from the history, not old handlers that have been fixed. It's off by
+default and bounded to the last 1000 commits; narrow it with `--since <ref|date>`:
 
 ```bash
 npx hookwarden scan --history                 # last 1000 commits
@@ -163,28 +164,9 @@ npx hookwarden scan --history --since v1.0.0   # since a tag/ref
 npx hookwarden scan --history --since 2026-01-01
 ```
 
+It reads the commits reachable from HEAD in your clone. A shallow clone has only
+a few, so in CI set `fetch-depth: 0`; hookwarden prints a warning otherwise.
 `--history` is fully open-source and never requires a token.
-
-### Live verification (`--verify-secrets`)
-
-`--verify-secrets` checks whether a leaked **API-key-class** credential is still
-*alive* by making a single read-only call to the secret's **own** provider
-(Stripe / GitHub) directly from your machine — hookwarden never sees the secret.
-A `live` leak is escalated to `critical`; a `dead` (rotated/revoked) one is
-downgraded to `info`. It's part of the **paid team tier, which isn't open yet**; off by default and
-explicit opt-in only.
-
-```bash
-# Team tier — not open yet. Without a token the flag makes no provider calls.
-HOOKWARDEN_TOKEN=hw_… npx hookwarden scan --verify-secrets
-```
-
-- The credential is held in-memory only and redacted in all output.
-- The entitlement check transmits **only** your token — never the secret.
-- A webhook **signing** secret (`whsec_`, GitHub webhook secret) is always
-  reported `unverified` — no provider can confirm a signing secret's liveness.
-- Without a valid `HOOKWARDEN_TOKEN`, findings are reported `unverified` and no
-  provider call is made.
 
 ---
 
@@ -194,10 +176,10 @@ hookwarden doesn't just name the fix — it applies it. The `fix` subcommand mec
 
 ```bash
 npx hookwarden fix ./your-app           # dry-run — prints a unified diff, writes nothing
-npx hookwarden fix ./your-app --write   # atomic staging, re-scan, then rename into place
+npx hookwarden fix ./your-app --write   # staging, re-scan, then rename into place
 ```
 
-Every rewrite lands in a staging dir and is re-scanned before replacing the original; the fixer never edits inside strings or comments. → [hookwarden fix](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/fix.mdx) · [Safety levels](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/safety-levels.mdx)
+Every rewrite lands in a staging dir and is re-scanned before replacing the original. If the finding is still there, a new one appears, or the file no longer parses, the original stays untouched and the command says so (exit 1). The fixer never edits inside strings or comments. → [hookwarden fix](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/fix.mdx) · [Safety levels](https://github.com/Hookwarden/hookwarden/blob/main/apps/docs/src/content/docs/cli/safety-levels.mdx)
 
 ---
 

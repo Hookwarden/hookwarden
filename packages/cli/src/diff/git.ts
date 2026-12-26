@@ -4,6 +4,11 @@
 
 import { execFileSync } from "node:child_process";
 
+// Node's default is 1 MB, which `rev-list --objects` passes on any mid-sized repository.
+// ponytail: one read per command, so more than 512 MB of source in range fails loudly (exit 3);
+// stream cat-file if a real repository hits it.
+const MAX_BUFFER = 512 * 1024 * 1024;
+
 export class GitNotInWorkTreeError extends Error {
   constructor(message = "--diff-only requires a git working tree") {
     super(message);
@@ -16,6 +21,7 @@ function runGit(args: ReadonlyArray<string>, cwd: string): string {
     return execFileSync("git", args as string[], {
       cwd,
       encoding: "utf8",
+      maxBuffer: MAX_BUFFER,
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (err) {
@@ -44,8 +50,15 @@ function parseNameOnlyOutput(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+// `base` comes from --diff-base, the config file or a CI variable. `git diff --output=FILE` writes
+// FILE, so only the resolved SHA is handed over.
 export function gitDiffNames(base: string, cwd: string): string[] {
-  const out = runGit(["diff", "--name-only", "--diff-filter=ACMR", base, "HEAD"], cwd);
+  const sha = gitResolve(base, "tree", cwd);
+  if (sha === null) {
+    runGit(["rev-parse", "--is-inside-work-tree"], cwd); // "not a git repository" has its own error
+    throw new Error(`cannot compare with "${base}": not a commit or branch in this repository`);
+  }
+  const out = runGit(["diff", "--name-only", "--diff-filter=ACMR", sha, "HEAD"], cwd);
   return parseNameOnlyOutput(out);
 }
 
@@ -78,16 +91,14 @@ export function gitMergeBaseOriginHead(cwd: string): string {
 
 // `runGit` writes nothing to stdin. cat-file --batch* needs the SHA list on stdin and (for
 // content) returns raw bytes, so the history walk uses these two stdin-aware variants. Both keep
-// the same injection-safe posture: array args via execFileSync, no shell. The large maxBuffer
-// covers a full batch of blob contents in one read (bounded upstream by the size cap + dedup).
-const HISTORY_MAX_BUFFER = 512 * 1024 * 1024;
+// the same injection-safe posture: array args via execFileSync, no shell.
 
 function runGitTextStdin(args: ReadonlyArray<string>, cwd: string, input: string): string {
   return execFileSync("git", args as string[], {
     cwd,
     input,
     encoding: "utf8",
-    maxBuffer: HISTORY_MAX_BUFFER,
+    maxBuffer: MAX_BUFFER,
     stdio: ["pipe", "pipe", "pipe"],
   });
 }
@@ -96,7 +107,7 @@ function runGitBytesStdin(args: ReadonlyArray<string>, cwd: string, input: strin
   return execFileSync("git", args as string[], {
     cwd,
     input,
-    maxBuffer: HISTORY_MAX_BUFFER,
+    maxBuffer: MAX_BUFFER,
     stdio: ["pipe", "pipe", "pipe"],
   });
 }
@@ -137,57 +148,79 @@ function historyExtOf(p: string): string | null {
   return SCANNABLE_HISTORY_EXTS.has(ext) ? ext : null;
 }
 
-function gitRevParseVerify(ref: string, cwd: string): boolean {
+// Resolve a user-supplied ref to the SHA of a commit (or of its tree), or null when it is not one.
+// Only the SHA travels on to other git commands. A leading "-" is refused up front: git ref names cannot start with one, and rev-parse
+// would read it as an option.
+function gitResolve(ref: string, type: "commit" | "tree", cwd: string): string | null {
+  if (ref.startsWith("-")) return null;
   try {
-    // `--quiet` makes rev-parse exit non-zero (→ throw) on an unresolvable ref.
-    // `^{commit}` forces commit-ish resolution so a stray blob/tree SHA is not mistaken for a ref.
-    runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
-    return true;
+    // `^{type}` forces the resolution so a stray blob/tree SHA is not mistaken for a ref.
+    const out = runGit(["rev-parse", "--verify", "--quiet", `${ref}^{${type}}`], cwd).trim();
+    return /^[0-9a-f]{40,64}$/.test(out) ? out : null; // "^HEAD" resolves to "^<sha>"
   } catch {
-    return false;
+    return null;
   }
 }
 
-function gitRevListCount(cwd: string): number {
-  const out = runGit(["rev-list", "--count", "HEAD"], cwd).trim();
-  const n = Number.parseInt(out, 10);
-  return Number.isFinite(n) ? n : 0;
+// Path of `cwd` inside its repository ("" at the root, "packages/api/" below it).
+// Throws GitNotInWorkTreeError outside a repository.
+export function gitShowPrefix(cwd: string): string {
+  return runGit(["rev-parse", "--show-prefix"], cwd).replace(/\n$/, "");
 }
 
-// Resolve a bounded set of `rev-list` args from the optional --since value. The result is an
-// argv fragment (NOT a shell string) appended verbatim to `["rev-list", ...]`, so every
-// ref/date value flows as an array arg — never string-interpolated (T-28-01-01 / V5).
+export function gitIsShallow(cwd: string): boolean {
+  return runGit(["rev-parse", "--is-shallow-repository"], cwd).trim() === "true";
+}
+
+// ISO date (local midnight, so the whole day counts) or date-time → epoch seconds; null when it is
+// not a real past date. Parsed here because git's own date parser never fails: it reads a mistyped
+// tag as some date, and the scan would report "clean" over the wrong range.
+function parseSinceDate(value: string): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?))?$/.exec(
+    value,
+  );
+  if (m === null) return null;
+  const day = new Date(`${m[1]}T00:00:00Z`);
+  if (Number.isNaN(day.getTime()) || !day.toISOString().startsWith(`${m[1]}T`)) return null;
+  const ms = new Date(`${m[1]}T${m[2] ?? "00:00:00"}`).getTime();
+  return Number.isNaN(ms) || ms > Date.now() ? null : Math.floor(ms / 1000);
+}
+
+// Resolve the `rev-list` range arguments from the optional --since value. Nothing the user typed
+// reaches rev-list: only a resolved SHA or a number does.
 //
-//   since === null         → default bound: last `defaultN` commits from HEAD, clamped to root.
-//   since is a git ref     → "<ref>..HEAD".
-//   since is anything else  → treated as a date bound: ["--since=<date>", "HEAD"].
+//   since === null     → the last `defaultN` commits reachable from HEAD.
+//   since is a git ref → "<sha>..HEAD".
+//   since is a date    → ["--max-age=<epoch>", "HEAD"].
+//   anything else      → throws.
 export function resolveHistoryRange(since: string | null, defaultN: number, cwd: string): string[] {
-  if (since !== null) {
-    const trimmed = since.trim();
-    if (trimmed.length === 0) {
-      throw new Error("--since requires a non-empty git ref or date");
-    }
-    if (gitRevParseVerify(trimmed, cwd)) {
-      return [`${trimmed}..HEAD`];
-    }
-    return [`--since=${trimmed}`, "HEAD"];
+  if (since === null) return [`--max-count=${defaultN}`, "HEAD"];
+  const trimmed = since.trim();
+  if (trimmed.length === 0) {
+    throw new Error("--since requires a non-empty git ref or date");
   }
-  const count = gitRevListCount(cwd);
-  if (count > defaultN) {
-    return [`HEAD~${defaultN}..HEAD`];
-  }
-  // Shallow / small history — walk every reachable commit to root (no HEAD~N underflow).
-  return ["HEAD"];
+  const sha = gitResolve(trimmed, "commit", cwd);
+  if (sha !== null) return [`${sha}..HEAD`];
+  const epoch = parseSinceDate(trimmed);
+  if (epoch !== null) return [`--max-age=${epoch}`, "HEAD"];
+  throw new Error(
+    `--since must be an existing git ref or a past date like 2026-01-31 (got "${trimmed}")`,
+  );
 }
 
 // Enumerate every unique blob (INCLUDING blobs for files deleted before HEAD) over the resolved
 // range, dedup by content-addressed SHA (D-03 — identical content across commits is scanned once),
 // classify type + size via a single batch-check, and stream contents via a single batch read
 // (Pitfall 5 — never `cat-file -p` per blob in a loop). Returns deduped {blobSha, path, text}.
-export function gitHistoryBlobs(rangeArgs: ReadonlyArray<string>, cwd: string): HistoryBlob[] {
+// `keepPath` runs before the dedup, so content that sat at both a skipped and a kept path is kept.
+export function gitHistoryBlobs(
+  rangeArgs: ReadonlyArray<string>,
+  cwd: string,
+  keepPath: (repoPath: string) => boolean = () => true,
+): HistoryBlob[] {
   // Step 1 — list all objects reachable in the range with their paths. `--objects` prints a bare
   // commit SHA (no path) per commit, then "<sha> <path>" for every tree + blob. NO --diff-filter.
-  const raw = runGit(["rev-list", ...rangeArgs, "--objects"], cwd);
+  const raw = runGit(["rev-list", "--objects", ...rangeArgs, "--"], cwd);
   const byBlob = new Map<string, string>(); // candidate sha → representative path
   for (const line of raw.split("\n")) {
     const sp = line.indexOf(" ");
@@ -196,6 +229,7 @@ export function gitHistoryBlobs(rangeArgs: ReadonlyArray<string>, cwd: string): 
     const pth = line.slice(sp + 1);
     if (sha.length === 0 || pth.length === 0) continue;
     if (historyExtOf(pth) === null) continue; // extension allowlist (drops trees + binaries by ext)
+    if (!keepPath(pth)) continue;
     if (!byBlob.has(sha)) byBlob.set(sha, pth);
   }
   if (byBlob.size === 0) return [];
@@ -256,17 +290,14 @@ function parseHistoryBatch(buf: Buffer, byBlob: ReadonlyMap<string, string>): Hi
   return out;
 }
 
-// Provenance helper — the short SHA of a commit that introduced/removed a given blob. Called only
+// Provenance helper — the short SHA of the commit that introduced a given blob. Called only
 // for blobs that actually produced a finding (typically very few), so the per-finding `git log`
 // cost is negligible. Returns null when the commit cannot be resolved.
 export function gitCommitForBlob(blobSha: string, cwd: string): string | null {
   try {
-    const out = runGit(
-      ["log", "-1", "--format=%h", `--find-object=${blobSha}`, "--all"],
-      cwd,
-    ).trim();
-    if (out.length === 0) return null;
-    return out.split("\n")[0] ?? null;
+    // Newest first, and the commit that removed the blob matches too: the last line introduced it.
+    const out = runGit(["log", "--format=%h", `--find-object=${blobSha}`, "--all"], cwd).trim();
+    return out.split("\n").at(-1) || null;
   } catch {
     return null;
   }

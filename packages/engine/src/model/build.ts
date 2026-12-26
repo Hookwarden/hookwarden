@@ -36,6 +36,7 @@ import { collectVerifyOrderingEvidence } from "./handler-cfg.js";
 import { extractMiddlewareChain } from "./middleware.js";
 import { isQueueVerificationReachable } from "./queue-reachability.js";
 import { computeReachableSymbols } from "./reachability.js";
+import { findSecretLiterals } from "./secret-literals.js";
 
 export interface N8nWorkflowFileInput {
   readonly file_path: string; // repo-relative
@@ -380,7 +381,13 @@ async function assembleHandler(
     provider,
     reachable_qnames: new Set(reachableSymbols.map((s) => s.qualified_name)),
   });
-  const evidence: ReadonlyArray<WebhookEvidence> = [...preCfgEvidence, ...verifyOrderingEvidence];
+  // Attribution above counts "a secret prefix appears in the handler" once per provider. The findings
+  // need every literal, where it is, so those entries are replaced here.
+  const evidence: ReadonlyArray<WebhookEvidence> = [
+    ...preCfgEvidence.filter((e) => e.kind !== "secret_literal_match"),
+    ...collectSecretLiteralEvidence(cand, file, input.ruleSet),
+    ...verifyOrderingEvidence,
+  ];
   const redactedSnippet = renderHandlerSnippet(file, cand);
   return {
     id,
@@ -422,6 +429,7 @@ function collectSdkVerifyCallEvidence(
   reachableSymbols: ReadonlyArray<{
     readonly qualified_name: string;
     readonly import_source: string | null;
+    readonly cannot_verify?: true;
   }>,
   ruleSet: RuleSet,
 ): ReadonlyArray<WebhookEvidence> {
@@ -430,6 +438,7 @@ function collectSdkVerifyCallEvidence(
     for (const verifyCall of entry.sdk_verify_calls) {
       const matched = reachableSymbols.some(
         (s) =>
+          s.cannot_verify !== true &&
           (s.qualified_name === verifyCall || s.qualified_name.endsWith(`.${verifyCall}`)) &&
           !isForeignBareCall(s, entry.sdk_packages),
       );
@@ -776,6 +785,30 @@ export function recomputeProvider(
   }
   if (topProvider === "unknown") return fallback;
   return tied ? "multiple" : topProvider;
+}
+
+function collectSecretLiteralEvidence(
+  cand: CandidateHandler,
+  file: ParsedFile,
+  ruleSet: RuleSet,
+): ReadonlyArray<WebhookEvidence> {
+  const providerByPrefix = new Map<string, string>();
+  for (const rule of ruleSet.rules) {
+    const prefix =
+      rule.matcher?.name === "secretLiteralPrefix" ? rule.matcher.args["prefix"] : null;
+    if (typeof prefix === "string") providerByPrefix.set(prefix, rule.provider);
+  }
+  return findSecretLiterals(
+    file,
+    { start: cand.handler_source_start, end: cand.handler_source_end },
+    [...providerByPrefix.keys()],
+  ).map((s) => ({
+    kind: "secret_literal_match",
+    provider: providerByPrefix.get(s.prefix) ?? "unknown",
+    location: s.location,
+    detail: s.prefix,
+    ...(s.symbol !== null ? { symbol: s.symbol } : {}),
+  }));
 }
 
 function renderHandlerSnippet(file: ParsedFile, cand: CandidateHandler): string {

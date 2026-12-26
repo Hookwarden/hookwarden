@@ -1,5 +1,23 @@
 # @hookwarden/engine
 
+## 0.14.0
+
+### Minor Changes
+
+- 330dde1: Hardcoded secrets are found when they sit in a constant, not only when they are written inside the webhook handler. A constant, class field, config object, `define()` or small helper in the same file counts as soon as a handler uses it. JavaScript, TypeScript, Python and PHP are covered, for all four rules (Stripe, GitHub, n8n, Anthropic Agent SDK). This can add findings to a project that was clean before.
+  
+  Each secret is reported once, on its own line instead of the line where the handler starts. Obvious placeholders such as `whsec_...`, `whsec_test_secret` and `whsec_YOUR_SECRET` are no longer reported. Existing baseline entries and ignore comments stay valid.
+
+### Patch Changes
+
+- f3d9ecc: Signature checks in CommonJS helper files are followed. `const { verify } = require("./x")`, `require("./x").verify`, `v.verify(...)`, `module.exports = fn`, `module.exports = { verify }` and `exports.verify = ...` used to be reported as a missing check (critical).
+  
+  The opposite is fixed too: a helper that was read completely and does not check anything is now reported as not verified. Before, handing it the request was enough for "manual review", and a function that only shared its name with the check could count as one.
+- d605683: `scan` no longer says "No findings." about a webhook handler it could not judge:
+  
+  - A project's own helper called `verify` (or `verifyWebhookSignature`, `validate`, …) counted as the verify call of every provider that has one by that name. The handler then had several providers, so no provider's rules ran. The name is now ignored when hookwarden read the helper and everything it calls, and nothing there can check a signature. A `verify()` that only parses the body is reported as critical, in the same file or another one.
+  - When that cannot be decided, `scan` names the handler: in the text output, as `scan.handlers_to_review` in the JSON, as a `note` notification in SARIF, and in the GitHub Action's annotations and PR comment. The exit code does not change. Routes without any sign of a webhook provider are not listed.
+
 ## 0.13.0
 
 No changes in this release.

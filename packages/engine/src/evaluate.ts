@@ -41,6 +41,9 @@ export async function evaluate(
   const rulesById = new Map<string, RuleDefinition>();
   for (const r of ruleSet.rules) rulesById.set(r.rule_id, r);
 
+  // Two handlers that use the same constant share one leaked literal: report it once.
+  const reportedLiterals = new Set<string>();
+
   const inventory: WebhookHandler[] = [];
   for (const handler of model.handlers) {
     const out = await evaluateRulesForHandler({ handler, ruleSet, model });
@@ -51,6 +54,11 @@ export async function evaluate(
     const queueDeferred = handler.evidence.some((e) => e.kind === "queue_verification_reachable");
     for (const f of out.findings) {
       const rule = rulesById.get(f.rule_id);
+      if (rule?.matcher?.name === "secretLiteralPrefix") {
+        const key = `${f.rule_id}|${f.file_path}|${f.location.line}|${f.location.col}`;
+        if (reportedLiterals.has(key)) continue;
+        reportedLiterals.add(key);
+      }
       // D-57 path_severity_overrides applied post-emit; identity when rule has no overrides.
       const adjusted = rule ? applyPathSeverityOverrides(f, rule) : f;
       findings.push(maybeDowngradeQueueDeferred(adjusted, queueDeferred));

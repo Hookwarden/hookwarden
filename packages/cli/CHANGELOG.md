@@ -1,5 +1,48 @@
 # hookwarden
 
+## 0.14.0
+
+### Minor Changes
+
+- d605683: `scan` no longer says "No findings." about a webhook handler it could not judge:
+  
+  - A project's own helper called `verify` (or `verifyWebhookSignature`, `validate`, …) counted as the verify call of every provider that has one by that name. The handler then had several providers, so no provider's rules ran. The name is now ignored when hookwarden read the helper and everything it calls, and nothing there can check a signature. A `verify()` that only parses the body is reported as critical, in the same file or another one.
+  - When that cannot be decided, `scan` names the handler: in the text output, as `scan.handlers_to_review` in the JSON, as a `note` notification in SARIF, and in the GitHub Action's annotations and PR comment. The exit code does not change. Routes without any sign of a webhook provider are not listed.
+- 330dde1: Hardcoded secrets are found when they sit in a constant, not only when they are written inside the webhook handler. A constant, class field, config object, `define()` or small helper in the same file counts as soon as a handler uses it. JavaScript, TypeScript, Python and PHP are covered, for all four rules (Stripe, GitHub, n8n, Anthropic Agent SDK). This can add findings to a project that was clean before.
+  
+  Each secret is reported once, on its own line instead of the line where the handler starts. Obvious placeholders such as `whsec_...`, `whsec_test_secret` and `whsec_YOUR_SECRET` are no longer reported. Existing baseline entries and ignore comments stay valid.
+
+### Patch Changes
+
+- f3d9ecc: Signature checks in CommonJS helper files are followed. `const { verify } = require("./x")`, `require("./x").verify`, `v.verify(...)`, `module.exports = fn`, `module.exports = { verify }` and `exports.verify = ...` used to be reported as a missing check (critical).
+  
+  The opposite is fixed too: a helper that was read completely and does not check anything is now reported as not verified. Before, handing it the request was enough for "manual review", and a function that only shared its name with the check could count as one.
+- 8cf4a7b: `--verify-secrets` is no longer in the docs. The command never accepted it, and it depends on a paid plan that is not open. `hookwarden scan --fix` now answers with a pointer to `hookwarden fix [<path>]`, as documented, instead of "unknown flag".
+- 330ac1c: `fix --write` no longer breaks a working handler:
+  
+  - JS/TS: the rewrite calls Node's crypto by the name your file has for it, and adds the right one when there is none: `require` in a CommonJS file, `import` in an ES module. Before, a file with `const { createHmac } = require("crypto")` was given `crypto.timingSafeEqual`, which there is the web `crypto` without that function, so every request failed. If an earlier version rewrote such a file, add `const crypto = require("node:crypto")` to it.
+  - A missing signature, or one of another length, stays a refusal. The bare `timingSafeEqual`, `hmac.compare_digest` and `hash_equals` calls threw an exception instead, in JS/TS, Python and PHP.
+  - Python: `from hmac import new` gets the missing `import hmac`, below the docstring and any `from __future__` import. Go: an alias of `crypto/hmac` is used, and `bytes` is removed when nothing uses it any more.
+  - Findings without a safe rewrite are now listed, in the text output and as `not_rewritten` in the JSON, instead of being left out silently.
+- 19df53b: `hookwarden fix --write` now does the re-scan the README always promised. The staged copy is scanned together with the rest of the project before it replaces the original. If the finding is still there, a new one appears, or the file no longer parses, the original stays untouched, the command names the file and the reason, and exits 1. "Apply" in `hookwarden ui` follows the same rule. The docs no longer claim that types are checked.
+- 71bc67b: Security: `--diff-base=--output=FILE` made git write that file. A comparison base (from the flag, the config file or a CI variable) is now turned into a commit ID first, and anything that is not a commit or branch is refused with a clear message. The GitHub Action refuses branch names that start with `-`.
+- 0592366: `hookwarden scan --history` and `--since` work. They were documented since 0.10.0, but the command line refused them with "unknown flag '--history'": the scan code had them, the argument parser did not.
+  
+  - `--history` runs the normal scan and adds secrets from the last 1000 commits that are no longer in the working tree, including files deleted since. Each one names the commit that added it. Old handlers that have been fixed are not reported.
+  - `--since` takes a git ref or a past date (`2026-01-31`, or with a time). Anything else exits 3. git would have read a mistyped tag as some date and scanned the wrong range.
+  - `--include`, `--exclude`, the default test-file exclusion, `--diff-only` and `--baseline write` work together with `--history`, and a scan of a subfolder stays in that subfolder.
+  - A shallow clone prints a warning, because only the fetched commits can be scanned.
+  - Repositories with a long file list or many merges no longer stop the history scan with an error.
+- Updated dependencies [f3d9ecc]
+- Updated dependencies [330ac1c]
+- Updated dependencies [19df53b]
+- Updated dependencies [d605683]
+- Updated dependencies [330dde1]
+  - @hookwarden/engine@0.14.0
+  - @hookwarden/rules@0.14.0
+  - @hookwarden/fix@0.14.0
+  - @hookwarden/ui@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
