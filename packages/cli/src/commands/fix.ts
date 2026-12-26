@@ -382,6 +382,11 @@ function buildJsonSchema(result: FixResult): unknown {
       after: f.after,
       applied: false,
     })),
+    not_rewritten: result.notRewritten.map((f) => ({
+      rule_id: f.rule_id,
+      file: f.file_path,
+      line: f.location.line,
+    })),
     summary: {
       fixable: result.fixes.length,
       applied: result.applied,
@@ -399,6 +404,12 @@ function renderTextResult(result: FixResult, useAnsi: boolean): void {
     process.stdout.write(`  ${fix.filePath}:${fix.start.line}:${fix.start.col}  ${fix.ruleId}\n`);
     process.stdout.write(`    - ${fix.before}\n`);
     process.stdout.write(`    + ${fix.after.trim()}\n`);
+  }
+  if (result.notRewritten.length > 0) {
+    process.stdout.write("\nnot rewritten, no safe rewrite for this code. Fix by hand:\n");
+    for (const f of result.notRewritten) {
+      process.stdout.write(`  ${f.file_path}:${f.location.line}:${f.location.col}  ${f.rule_id}\n`);
+    }
   }
   if (result.rejected.length > 0) {
     process.stdout.write(`\n${result.rejected.length} fixes rejected:\n`);

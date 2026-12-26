@@ -6,7 +6,8 @@
 //   1. Local: YES (single call_expression or binary_expression range)
 //   2. Semantic-preserving: YES (hmac.Equal returns bool like bytes.Equal / ==)
 //   3. Strengthens security: YES (constant-time)
-//   4. No new imports: USUALLY — emits importsToAdd=[{module:"crypto/hmac"}] only when absent
+//   4. No unused imports: `bytes` is dropped when this was its last use (Go refuses to compile it)
+//   4b. No new imports: USUALLY — emits importsToAdd=[{module:"crypto/hmac"}] only when absent
 //      (nearly always present: the handler called hmac.New to compute the MAC)
 //   5. No type errors: YES — hmac.Equal(a, b []byte) bool; operands wrapped in []byte() for the
 //      == shape (identity conversion when already []byte)
@@ -17,7 +18,7 @@
 // `!=` is NOT auto-fixed (would need a `!hmac.Equal(...)` wrapper — defer, mirrors PHP/Python).
 
 import type { Finding, ParsedFile } from "@hookwarden/engine";
-import type { FixEdit } from "@hookwarden/fix";
+import type { FixEdit, ImportToAdd } from "@hookwarden/fix";
 import type { Node as TsNode } from "web-tree-sitter";
 
 const ROUTINE_ID = "go-replace-binary-equality";
@@ -37,12 +38,17 @@ export function goReplaceBinaryEquality(parsedFile: ParsedFile, finding: Finding
   const target = findSoleFixTarget(tree.rootNode, finding.location.line);
   if (target === null) return null;
 
+  const hmacEdge = parsedFile.imports.find((e) => e.to_module === "crypto/hmac");
+  const pkg = hmacEdge?.imported_names[0]?.local ?? "hmac";
+  // `hmac := hmac.New(...)` hides the package.
+  if (new RegExp(`\\b${pkg}\\s*(?:,[^=\\n]*)?:=|\\bvar\\s+${pkg}\\b`).test(source)) return null;
+  const callee = `${pkg}.Equal`;
   let after: string;
   if (target.kind === "call") {
     // bytes.Equal(<args>) → hmac.Equal(<args>). Reuse the arguments node verbatim (already []byte).
     const args = target.node.childForFieldName("arguments");
     if (args === null) return null;
-    after = `hmac.Equal${source.slice(args.startIndex, args.endIndex)}`;
+    after = `${callee}${source.slice(args.startIndex, args.endIndex)}`;
   } else {
     // <left> == <right> → hmac.Equal([]byte(left), []byte(right)). Only `==` is fixable.
     const op = target.node.childForFieldName("operator")?.text;
@@ -52,14 +58,16 @@ export function goReplaceBinaryEquality(parsedFile: ParsedFile, finding: Finding
     if (left === null || right === null) return null;
     const leftSrc = toByteSlice(source.slice(left.startIndex, left.endIndex));
     const rightSrc = toByteSlice(source.slice(right.startIndex, right.endIndex));
-    after = `hmac.Equal(${leftSrc}, ${rightSrc})`;
+    after = `${callee}(${leftSrc}, ${rightSrc})`;
   }
 
   const node = target.node;
   const before = source.slice(node.startIndex, node.endIndex);
-  const importsToAdd = hasCryptoHmacImport(parsedFile)
-    ? undefined
-    : ([{ module: "crypto/hmac" }] as const);
+  const importsToAdd: ImportToAdd[] = [];
+  if (target.kind === "call" && countPackageUses(tree.rootNode, "bytes") === 1) {
+    importsToAdd.push({ module: "bytes", remove: true });
+  }
+  if (hmacEdge === undefined) importsToAdd.push({ module: "crypto/hmac" });
   return {
     ruleId: finding.rule_id,
     routineId: ROUTINE_ID,
@@ -71,7 +79,7 @@ export function goReplaceBinaryEquality(parsedFile: ParsedFile, finding: Finding
     before,
     after,
     safety: "safe",
-    ...(importsToAdd ? { importsToAdd } : {}),
+    ...(importsToAdd.length > 0 ? { importsToAdd } : {}),
   };
 }
 
@@ -84,8 +92,14 @@ function toByteSlice(operand: string): string {
   return `[]byte(${inner})`;
 }
 
-function hasCryptoHmacImport(parsedFile: ParsedFile): boolean {
-  return parsedFile.imports.some((e) => e.to_module === "crypto/hmac");
+function countPackageUses(root: TsNode, name: string): number {
+  const inExpressions = root
+    .descendantsOfType("selector_expression")
+    .filter((n) => n?.childForFieldName("operand")?.text === name);
+  const inTypes = root
+    .descendantsOfType("qualified_type")
+    .filter((n) => n?.childForFieldName("package")?.text === name);
+  return inExpressions.length + inTypes.length;
 }
 
 type FixTarget = { kind: "call" | "binary"; node: TsNode };

@@ -4,9 +4,11 @@
 //
 // Safety claim (D-11):
 //   1. Local: YES (single comparison)
-//   2. Semantic-preserving: YES (compare_digest returns bool like ==)
+//   2. Semantic-preserving: YES. compare_digest raises TypeError on None (a missing header) and on
+//      non-ASCII text, where `==` was just False, so both sides go through str().encode().
 //   3. Strengthens security: YES (constant-time)
-//   4. No new imports needed: NO — emits importsToAdd=[{module:"hmac"}] when absent
+//   4. No new imports needed: NO — calls hmac by the name the file has for it, or emits
+//      importsToAdd=[{module:"hmac"}]; declines when `hmac` means something else in the file
 //   5. No type errors: YES (Python has no static type check by default)
 //
 // v0.5 conservative scope: only `==` operator. `!=` would require `not hmac.compare_digest(...)`
@@ -28,8 +30,13 @@ export function pythonReplaceBinaryEquality(
   const lineSource = sliceLine(parsedFile.source_text, finding.location.line);
   if (lineSource.includes("compare_digest")) return null;
   const tree = parsedFile.raw_ast as { readonly rootNode: TsNode };
-  const node = findComparisonAtLine(tree.rootNode, finding.location.line);
-  if (node === null) return null;
+  const candidates = tree.rootNode
+    .descendantsOfType("comparison_operator")
+    .filter((n) => n?.startPosition.row === finding.location.line - 1)
+    .filter((n) => n !== null && findOperatorChild(n)?.type === "==");
+  // More than one: never guess which comparison is the signature check.
+  const node = candidates[0];
+  if (!node || candidates.length > 1 || node.childCount !== 3) return null;
   // Comparison node has children [left, operator, right]; operator must be `==`.
   const operatorChild = findOperatorChild(node);
   if (operatorChild === null || operatorChild.text !== "==") return null;
@@ -40,8 +47,14 @@ export function pythonReplaceBinaryEquality(
   const before = source.slice(node.startIndex, node.endIndex);
   const leftSrc = source.slice(leftChild.startIndex, leftChild.endIndex);
   const rightSrc = source.slice(rightChild.startIndex, rightChild.endIndex);
-  const after = `hmac.compare_digest(${leftSrc}, ${rightSrc})`;
-  const importsToAdd = hasHmacImport(parsedFile) ? undefined : ([{ module: "hmac" }] as const);
+  let callee = existingCompareDigest(tree.rootNode);
+  let importsToAdd: FixEdit["importsToAdd"];
+  if (callee === null) {
+    if (isRebound(tree.rootNode, "hmac")) return null;
+    callee = "hmac.compare_digest";
+    importsToAdd = [{ module: "hmac" }];
+  }
+  const after = `${callee}(str(${leftSrc}).encode(), str(${rightSrc}).encode())`;
   return {
     ruleId: finding.rule_id,
     routineId: ROUTINE_ID,
@@ -57,27 +70,35 @@ export function pythonReplaceBinaryEquality(
   };
 }
 
-function hasHmacImport(parsedFile: ParsedFile): boolean {
-  for (const edge of parsedFile.imports) {
-    if (edge.to_module === "hmac") return true;
-  }
-  return false;
-}
-
-function findComparisonAtLine(root: TsNode, targetLine: number): TsNode | null {
-  const stack: TsNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) continue;
-    if (node.type === "comparison_operator" && node.startPosition.row + 1 === targetLine) {
-      return node;
-    }
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child !== null) stack.push(child);
+// How this file can already call compare_digest, or null. Module-level imports only.
+function existingCompareDigest(root: TsNode): string | null {
+  for (const stmt of root.namedChildren) {
+    if (stmt?.type !== "import_statement" && stmt?.type !== "import_from_statement") continue;
+    const from = stmt.childForFieldName("module_name");
+    if (from !== null && from.text !== "hmac") continue;
+    for (const name of stmt.childrenForFieldName("name")) {
+      const source = name?.childForFieldName("name")?.text ?? name?.text;
+      const local = name?.childForFieldName("alias")?.text ?? name?.text ?? "";
+      if (source !== (from === null ? "hmac" : "compare_digest") || isRebound(root, local))
+        continue;
+      if (from === null) return `${local}.compare_digest`;
+      if (local === "compare_digest") return local; // the scanner knows it only by this name
     }
   }
   return null;
+}
+
+// True when `name` is used other than as an import, `name.x`, `name(...)`, `x.name` or `f(name=...)`:
+// an assignment or a parameter could hide the module.
+function isRebound(root: TsNode, name: string): boolean {
+  return root.descendantsOfType("identifier").some((n) => {
+    if (n === null || n.text !== name) return false;
+    const parent = n.parent;
+    if (parent?.type === "keyword_argument") {
+      return parent.childForFieldName("name")?.startIndex !== n.startIndex;
+    }
+    return !/^(?:attribute|call|dotted_name|aliased_import)$/.test(parent?.type ?? "");
+  });
 }
 
 function findOperatorChild(node: TsNode): TsNode | null {

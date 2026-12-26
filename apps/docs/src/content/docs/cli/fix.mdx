@@ -75,13 +75,16 @@ Apply fixes one at a time:
       "file": "src/webhook.ts",
       "range": { "start": {"line": 42, "col": 10}, "end": {"line": 42, "col": 30} },
       "before": "expected === sig",
-      "after": "crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))",
+      "after": "((a, b) => a.length === b.length && crypto.timingSafeEqual(a, b))(Buffer.from(String(expected)), Buffer.from(String(sig)))",
       "applied": false
     }
   ],
+  "not_rewritten": [],
   "summary": { "fixable": 1, "applied": 0, "skipped": 0, "rejected": 0 }
 }
 ```
+
+`not_rewritten` lists the findings whose code has no safe rewrite (`rule_id`, `file`, `line`), for example two comparisons in one handler. The text output names them too. Fix those by hand.
 
 ## Why not `hookwarden scan --fix`?
 

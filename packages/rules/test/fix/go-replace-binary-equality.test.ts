@@ -3,7 +3,9 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { type Finding, type GoRuntime, initGoRuntime, parseGo } from "@hookwarden/engine";
+import { insertImports } from "@hookwarden/fix";
 import { beforeAll, describe, expect, it } from "vitest";
+import { applyEdits } from "../../../fix/src/text-range-applier.js";
 import { goReplaceBinaryEquality } from "../../src/fix/go-replace-binary-equality.js";
 
 const CLI_WASM_DIR = path.resolve(__dirname, "../../../cli/wasm");
@@ -42,8 +44,8 @@ describe("goReplaceBinaryEquality — positive cases", () => {
     expect(fix?.before).toBe("bytes.Equal(mac, sig)");
     expect(fix?.after).toBe("hmac.Equal(mac, sig)");
     expect(fix?.safety).toBe("safe");
-    // crypto/hmac already imported → no importsToAdd.
-    expect(fix?.importsToAdd).toBeUndefined();
+    // crypto/hmac is there; bytes has no use left, and Go refuses to compile an unused import.
+    expect(fix?.importsToAdd).toEqual([{ module: "bytes", remove: true }]);
   });
 
   it("rewrites string(mac) == sig → hmac.Equal([]byte(mac), []byte(sig))", async () => {
@@ -60,11 +62,53 @@ describe("goReplaceBinaryEquality — positive cases", () => {
     const parsed = await parse(src);
     const fix = goReplaceBinaryEquality(parsed, mkFinding(3));
     expect(fix).not.toBeNull();
-    expect(fix?.importsToAdd).toEqual([{ module: "crypto/hmac" }]);
+    expect(fix?.importsToAdd).toEqual([
+      { module: "bytes", remove: true },
+      { module: "crypto/hmac" },
+    ]);
+  });
+
+  it("uses the package's alias, and keeps bytes while something else uses it", async () => {
+    const src = `package x
+import (
+\t"bytes"
+\th "crypto/hmac"
+)
+func f() bool { _ = bytes.NewReader(sig); return bytes.Equal(mac, sig) }
+`;
+    const fix = goReplaceBinaryEquality(await parse(src), mkFinding(6));
+    expect(fix?.after).toBe("h.Equal(mac, sig)");
+    expect(fix?.importsToAdd).toBeUndefined();
+  });
+
+  it("the edited file no longer imports bytes", async () => {
+    const src = `package x
+
+import (
+\t"bytes"
+\t"net/http"
+)
+
+func f() bool { return bytes.Equal(mac, sig) }
+`;
+    const parsed = await parse(src);
+    const fix = goReplaceBinaryEquality(parsed, mkFinding(8));
+    const edits = insertImports(parsed, fix?.importsToAdd ?? []);
+    const out = applyEdits(
+      src,
+      edits.map((e) => ({ start: e.startByte, end: e.endByte, replacement: e.after })),
+    );
+    expect(out).toContain('import (\n\t"crypto/hmac"\n\t"net/http"\n)');
   });
 });
 
 describe("goReplaceBinaryEquality — negative cases", () => {
+  it("returns null when a variable hides the hmac package", async () => {
+    const src =
+      'package x\nimport "crypto/hmac"\nfunc f() bool { hmac := hmac.New(h, k); return string(mac) == sig }\n';
+    expect(goReplaceBinaryEquality(await parse(src), mkFinding(3))).toBeNull();
+  });
+
   it("does NOT fix != (deferred, mirrors PHP/Python)", async () => {
     const src = 'package x\nimport "crypto/hmac"\nfunc f() bool { return string(mac) != sig }\n';
     const parsed = await parse(src);

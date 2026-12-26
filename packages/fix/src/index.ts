@@ -15,8 +15,9 @@ export type CodegenRoutine = (parsedFile: ParsedFile, finding: Finding) => FixEd
 
 export interface ImportToAdd {
   readonly specifier?: string;
-  readonly default_name?: string;
+  readonly default_name?: string; // local name for the whole module (JS/TS)
   readonly module?: string;
+  readonly remove?: true; // Go only: drop an import the rewrite left unused
 }
 
 export interface FixEdit {
@@ -49,6 +50,8 @@ export interface FixResult {
   readonly applied: number;
   readonly skipped: number;
   readonly rejected: ReadonlyArray<{ readonly edit: FixEdit; readonly reason: string }>;
+  // Findings that have a fix, but not one that is safe for this code. The user has to know.
+  readonly notRewritten: ReadonlyArray<Finding>;
   readonly rescan: { readonly ok: boolean; readonly newFindings: number } | null;
   readonly suggestion: string | null;
 }
@@ -60,7 +63,7 @@ export {
   type ForbiddenRange,
   intersects,
 } from "./forbidden-ranges.js";
-export { insertImports } from "./import-inserter.js";
+export { insertImports, jsModuleKind } from "./import-inserter.js";
 
 const ALL_SAFETY_FOR_MODE: Readonly<Record<FixMode, ReadonlySet<FixEdit["safety"]>>> = {
   safe: new Set(["safe"]),
@@ -111,6 +114,7 @@ async function runOrchestration(
   const ruleById = new Map(ruleSet.rules.map((r) => [r.rule_id, r] as const));
   const codegenEdits: FixEdit[] = [];
   const rejected: Array<{ edit: FixEdit; reason: string }> = [];
+  const notRewritten: Finding[] = [];
   let skipped = 0;
 
   for (const finding of scan.findings) {
@@ -148,7 +152,10 @@ async function runOrchestration(
       continue;
     }
     const edit = routine(parsedFile, finding);
-    if (edit === null) continue;
+    if (edit === null) {
+      notRewritten.push(finding);
+      continue;
+    }
     codegenEdits.push(edit);
   }
 
@@ -183,6 +190,7 @@ async function runOrchestration(
     applied: opts.write && conflictResult.suggestion === null ? conflictResult.applied.length : 0,
     skipped,
     rejected,
+    notRewritten,
     rescan: null,
     suggestion: conflictResult.suggestion,
   };

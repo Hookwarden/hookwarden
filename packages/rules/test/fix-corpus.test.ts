@@ -68,7 +68,7 @@ const POSITIVE_FIXTURES: ReadonlyArray<PositiveFixture> = [
     ruleId: "stripe/timing-unsafe-comparison",
     positive: "import crypto from 'node:crypto';\nif (expected === sig) {}\n",
     expected:
-      "import crypto from 'node:crypto';\nif (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) {}\n",
+      "import crypto from 'node:crypto';\nif (((a, b) => a.length === b.length && crypto.timingSafeEqual(a, b))(Buffer.from(String(expected)), Buffer.from(String(sig)))) {}\n",
     findingLine: 2,
   },
   {
@@ -77,7 +77,8 @@ const POSITIVE_FIXTURES: ReadonlyArray<PositiveFixture> = [
     codegenId: "python-replace-binary-equality",
     ruleId: "stripe/timing-unsafe-comparison",
     positive: "import hmac\nif expected == sig:\n    return True\n",
-    expected: "import hmac\nif hmac.compare_digest(expected, sig):\n    return True\n",
+    expected:
+      "import hmac\nif hmac.compare_digest(str(expected).encode(), str(sig).encode()):\n    return True\n",
     findingLine: 2,
   },
   {
@@ -86,7 +87,7 @@ const POSITIVE_FIXTURES: ReadonlyArray<PositiveFixture> = [
     codegenId: "php-replace-binary-equality-or-strcmp",
     ruleId: "stripe/timing-unsafe-comparison",
     positive: "<?php\nif ($expected === $sig) { return true; }\n",
-    expected: "<?php\nif (hash_equals($expected, $sig)) { return true; }\n",
+    expected: "<?php\nif (hash_equals((string) $expected, (string) $sig)) { return true; }\n",
     findingLine: 2,
   },
   {

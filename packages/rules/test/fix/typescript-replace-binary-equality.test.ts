@@ -22,13 +22,15 @@ function mkFinding(line: number, ruleId = "stripe/timing-unsafe-comparison"): Fi
 }
 
 describe("typescriptReplaceBinaryEquality — positive cases", () => {
-  it("rewrites `expected === sig` → crypto.timingSafeEqual(Buffer.from(...), Buffer.from(...))", async () => {
+  it("rewrites `expected === sig` to a length check and crypto.timingSafeEqual", async () => {
     const src = "import crypto from 'node:crypto';\nif (expected === sig) {}\n";
     const parsed = await parseJsTs({ file_path: "x.ts", source_text: src });
     const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.before).toBe("expected === sig");
-    expect(fix!.after).toBe("crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))");
+    expect(fix!.after).toBe(
+      "((a, b) => a.length === b.length && crypto.timingSafeEqual(a, b))(Buffer.from(String(expected)), Buffer.from(String(sig)))",
+    );
     expect(fix!.safety).toBe("safe");
     expect(fix!.importsToAdd).toBeUndefined();
   });
@@ -42,20 +44,20 @@ describe("typescriptReplaceBinaryEquality — positive cases", () => {
   });
 
   it("emits importsToAdd when crypto is NOT imported", async () => {
-    const src = "if (expected === sig) {}\n";
+    const src = 'import a from "a";\nif (expected === sig) {}\n';
     const parsed = await parseJsTs({ file_path: "x.ts", source_text: src });
-    const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(1));
+    const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.importsToAdd).toEqual([{ specifier: "node:crypto", default_name: "crypto" }]);
   });
 
   it("preserves verbatim left/right source slices (computed buffers)", async () => {
-    const src = "if (Buffer.from(a) === Buffer.from(b)) {}\n";
+    const src = 'import a from "a";\nif (Buffer.from(a) === Buffer.from(b)) {}\n';
     const parsed = await parseJsTs({ file_path: "x.ts", source_text: src });
-    const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(1));
+    const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.after).toBe(
-      "crypto.timingSafeEqual(Buffer.from(Buffer.from(a)), Buffer.from(Buffer.from(b)))",
+      "((a, b) => a.length === b.length && crypto.timingSafeEqual(a, b))(Buffer.from(String(Buffer.from(a))), Buffer.from(String(Buffer.from(b))))",
     );
   });
 });
@@ -76,7 +78,9 @@ describe("typescriptReplaceBinaryEquality — handler-anchored findings (multi-l
     const fix = typescriptReplaceBinaryEquality(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.before).toBe("expected === sig");
-    expect(fix!.after).toBe("crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))");
+    expect(fix!.after).toBe(
+      "((a, b) => a.length === b.length && crypto.timingSafeEqual(a, b))(Buffer.from(String(expected)), Buffer.from(String(sig)))",
+    );
   });
 
   it("declines (null) when the handler span holds two ==/=== comparisons — ambiguous", async () => {
@@ -92,6 +96,17 @@ describe("typescriptReplaceBinaryEquality — handler-anchored findings (multi-l
 });
 
 describe("typescriptReplaceBinaryEquality — negative cases", () => {
+  it.each([
+    ["no sign whether the file uses import or require", "if (a === b) {}\n"],
+    [
+      "every name for the module is taken",
+      "import a from 'a';const crypto = 1, nodeCrypto = 2;if (a === b) {}\n",
+    ],
+  ])("returns null when %s", async (_n, src) => {
+    const parsed = await parseJsTs({ file_path: "x.js", source_text: src });
+    expect(typescriptReplaceBinaryEquality(parsed, mkFinding(1))).toBeNull();
+  });
+
   it("returns null when dialect is not babel", async () => {
     const src = "if (a === b) {}\n";
     const parsed = await parseJsTs({ file_path: "x.ts", source_text: src });

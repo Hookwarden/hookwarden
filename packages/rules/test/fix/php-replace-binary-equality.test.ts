@@ -38,7 +38,7 @@ describe("phpReplaceBinaryEqualityOrStrcmp — positive cases", () => {
     const fix = phpReplaceBinaryEqualityOrStrcmp(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.before).toBe("$expected === $sig");
-    expect(fix!.after).toBe("hash_equals($expected, $sig)");
+    expect(fix!.after).toBe("hash_equals((string) $expected, (string) $sig)");
     expect(fix!.safety).toBe("safe");
   });
 
@@ -48,7 +48,7 @@ describe("phpReplaceBinaryEqualityOrStrcmp — positive cases", () => {
     const fix = phpReplaceBinaryEqualityOrStrcmp(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
     expect(fix!.before).toBe("strcmp($a, $b) === 0");
-    expect(fix!.after).toBe("hash_equals($a, $b)");
+    expect(fix!.after).toBe("hash_equals((string) $a, (string) $b)");
   });
 
   it("rewrites strcmp($a, $b) == 0 (loose equality)", async () => {
@@ -56,7 +56,7 @@ describe("phpReplaceBinaryEqualityOrStrcmp — positive cases", () => {
     const parsed = await parsePhp({ file_path: "x.php", source_text: src }, phpRuntime);
     const fix = phpReplaceBinaryEqualityOrStrcmp(parsed, mkFinding(2));
     expect(fix).not.toBeNull();
-    expect(fix!.after).toBe("hash_equals($a, $b)");
+    expect(fix!.after).toBe("hash_equals((string) $a, (string) $b)");
   });
 
   it("emits NO importsToAdd (hash_equals is core PHP)", async () => {
@@ -69,6 +69,12 @@ describe("phpReplaceBinaryEqualityOrStrcmp — positive cases", () => {
 });
 
 describe("phpReplaceBinaryEqualityOrStrcmp — negative cases", () => {
+  it("returns null when the line holds two === comparisons", async () => {
+    const src = "<?php\nif ($method === 'POST' && $a === $b) { return true; }\n";
+    const parsed = await parsePhp({ file_path: "x.php", source_text: src }, phpRuntime);
+    expect(phpReplaceBinaryEqualityOrStrcmp(parsed, mkFinding(2))).toBeNull();
+  });
+
   it("returns null when dialect is not tree-sitter-php", async () => {
     const src = "<?php\n$x = 1;\n";
     const parsed = await parsePhp({ file_path: "x.php", source_text: src }, phpRuntime);
