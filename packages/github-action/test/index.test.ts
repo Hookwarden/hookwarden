@@ -337,3 +337,17 @@ describe("Output setting (D-88 — all 4 outputs)", () => {
     expect(newFindingsCall?.[1]).toBe(0);
   });
 });
+
+describe("refs from the pull request never become git options", () => {
+  it.each(["--upload-pack=touch pwned", "-f"])("refuses base ref %s", async (ref) => {
+    prContext();
+    const pr = mocks.context.payload["pull_request"] as { base: { ref: string } };
+    pr.base.ref = ref;
+    setExecToReturnEnvelope([sampleScan]);
+    const { runActionScan } = await import("../src/scan.js");
+    await expect(
+      runActionScan({ failOn: "high", configPath: undefined, workingDirectory: "." }),
+    ).rejects.toThrow(/refusing git ref/);
+    expect(mocks.exec).not.toHaveBeenCalled();
+  });
+});

@@ -51,11 +51,18 @@ function sumActive(counts: SeverityCounts): number {
   return counts.critical + counts.high + counts.medium + counts.low + counts.info;
 }
 
+// Refs come from the pull request payload. `git fetch origin --upload-pack=CMD` runs CMD.
+function refuseOption(ref: string): void {
+  if (ref.startsWith("-")) throw new Error(`refusing git ref "${ref}": it starts with "-"`);
+}
+
 async function gitCheckout(ref: string, cwd: string): Promise<void> {
+  refuseOption(ref);
   await exec.exec("git", ["checkout", ref], { cwd });
 }
 
 async function gitFetch(ref: string, cwd: string): Promise<void> {
+  refuseOption(ref);
   const code = await exec.exec("git", ["fetch", "origin", ref, "--depth=1000"], {
     cwd,
     ignoreReturnCode: true,

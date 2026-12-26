@@ -6,7 +6,7 @@
 //  - binary blobs are classified out
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -151,5 +151,37 @@ describe("resolveHistoryRange", () => {
     git(["add", "."], dir);
     git(["commit", "-qm", "c0"], dir);
     expect(() => resolveHistoryRange("   ", 1000, dir)).toThrow(/non-empty/);
+  });
+});
+
+describe("gitDiffNames base", () => {
+  function repo(): string {
+    const dir = initRepo();
+    writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+    git(["add", "."], dir);
+    git(["commit", "-qm", "c0"], dir);
+    git(["tag", "start"], dir);
+    writeFileSync(path.join(dir, "b.ts"), "export const b = 1;\n");
+    git(["add", "."], dir);
+    git(["commit", "-qm", "c1"], dir);
+    return dir;
+  }
+
+  it("never lets the base become a git option", () => {
+    const dir = repo();
+    for (const base of ["--output=pwned", "--output=pwned^{tree}", "-Opwned", "--no-index"]) {
+      expect(() => gitDiffNames(base, dir), base).toThrow(/not a commit or branch/);
+    }
+    expect(existsSync(path.join(dir, "pwned"))).toBe(false);
+  });
+
+  it("names the problem for an unknown base, and accepts tags, SHAs, HEAD~1 and a tree", () => {
+    const dir = repo();
+    expect(() => gitDiffNames("nosuch", dir)).toThrow(/nosuch/);
+    const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    for (const base of ["start", "HEAD~1", revParse("start", dir)]) {
+      expect(gitDiffNames(base, dir)).toEqual(["b.ts"]);
+    }
+    expect(gitDiffNames(emptyTree, dir)).toEqual(["a.ts", "b.ts"]);
   });
 });

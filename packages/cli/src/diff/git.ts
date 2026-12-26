@@ -50,8 +50,15 @@ function parseNameOnlyOutput(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+// `base` comes from --diff-base, the config file or a CI variable. `git diff --output=FILE` writes
+// FILE, so only the resolved SHA is handed over.
 export function gitDiffNames(base: string, cwd: string): string[] {
-  const out = runGit(["diff", "--name-only", "--diff-filter=ACMR", base, "HEAD"], cwd);
+  const sha = gitResolve(base, "tree", cwd);
+  if (sha === null) {
+    runGit(["rev-parse", "--is-inside-work-tree"], cwd); // "not a git repository" has its own error
+    throw new Error(`cannot compare with "${base}": not a commit or branch in this repository`);
+  }
+  const out = runGit(["diff", "--name-only", "--diff-filter=ACMR", sha, "HEAD"], cwd);
   return parseNameOnlyOutput(out);
 }
 
@@ -141,14 +148,14 @@ function historyExtOf(p: string): string | null {
   return SCANNABLE_HISTORY_EXTS.has(ext) ? ext : null;
 }
 
-// Resolve a user-supplied ref to a commit SHA, or null when it is not one. Only the SHA travels on
-// to rev-list. A leading "-" is refused up front: git ref names cannot start with one, and rev-parse
+// Resolve a user-supplied ref to the SHA of a commit (or of its tree), or null when it is not one.
+// Only the SHA travels on to other git commands. A leading "-" is refused up front: git ref names cannot start with one, and rev-parse
 // would read it as an option.
-function gitResolveCommit(ref: string, cwd: string): string | null {
+function gitResolve(ref: string, type: "commit" | "tree", cwd: string): string | null {
   if (ref.startsWith("-")) return null;
   try {
-    // `^{commit}` forces commit-ish resolution so a stray blob/tree SHA is not mistaken for a ref.
-    const out = runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd).trim();
+    // `^{type}` forces the resolution so a stray blob/tree SHA is not mistaken for a ref.
+    const out = runGit(["rev-parse", "--verify", "--quiet", `${ref}^{${type}}`], cwd).trim();
     return /^[0-9a-f]{40,64}$/.test(out) ? out : null; // "^HEAD" resolves to "^<sha>"
   } catch {
     return null;
@@ -192,7 +199,7 @@ export function resolveHistoryRange(since: string | null, defaultN: number, cwd:
   if (trimmed.length === 0) {
     throw new Error("--since requires a non-empty git ref or date");
   }
-  const sha = gitResolveCommit(trimmed, cwd);
+  const sha = gitResolve(trimmed, "commit", cwd);
   if (sha !== null) return [`${sha}..HEAD`];
   const epoch = parseSinceDate(trimmed);
   if (epoch !== null) return [`--max-age=${epoch}`, "HEAD"];
